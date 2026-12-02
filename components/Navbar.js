@@ -1,5 +1,6 @@
 function Navbar({ currentUser, onNavigate, currentPage, onLogout, onOpenLogin, instituteName }) {
     const [isDrawerOpen, setIsDrawerOpen] = React.useState(false);
+    const avatarInitial = ((currentUser && currentUser.name) ? currentUser.name : 'U').charAt(0).toUpperCase();
 
     return (
         <header style={{
@@ -21,7 +22,7 @@ function Navbar({ currentUser, onNavigate, currentPage, onLogout, onOpenLogin, i
                 justifyContent: 'space-between'
             }}>
                 {/* Brand Logo */}
-                <div 
+                <div
                     onClick={() => onNavigate('home')}
                     style={{
                         display: 'flex',
@@ -38,7 +39,7 @@ function Navbar({ currentUser, onNavigate, currentPage, onLogout, onOpenLogin, i
                         alignItems: 'center',
                         justifyContent: 'center',
                         overflow: 'hidden',
-                        boxShadow: 'var(--glow-primary)',
+                        boxShadow: 'var(--glow-primary)'
                     }}>
                         <img src="logo.png" alt="M&D Academics Logo" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                     </div>
@@ -75,7 +76,7 @@ function Navbar({ currentUser, onNavigate, currentPage, onLogout, onOpenLogin, i
                     borderRadius: '16px',
                     border: '1px solid var(--border-glass)'
                 }}>
-                    <button 
+                    <button
                         onClick={() => onNavigate('home')}
                         style={{
                             background: currentPage === 'home' ? 'rgba(255, 255, 255, 0.15)' : 'transparent',
@@ -94,7 +95,7 @@ function Navbar({ currentUser, onNavigate, currentPage, onLogout, onOpenLogin, i
                     </button>
 
                     {currentUser && currentUser.role === 'student' && (
-                        <button 
+                        <button
                             onClick={() => onNavigate('dashboard')}
                             style={{
                                 background: currentPage === 'dashboard' ? 'rgba(255, 255, 255, 0.15)' : 'transparent',
@@ -114,7 +115,7 @@ function Navbar({ currentUser, onNavigate, currentPage, onLogout, onOpenLogin, i
                     )}
 
                     {currentUser && currentUser.role === 'teacher' && (
-                        <button 
+                        <button
                             onClick={() => onNavigate('teacher')}
                             style={{
                                 background: currentPage === 'teacher' ? 'rgba(255, 255, 255, 0.15)' : 'transparent',
@@ -134,7 +135,7 @@ function Navbar({ currentUser, onNavigate, currentPage, onLogout, onOpenLogin, i
                     )}
 
                     {currentUser && currentUser.role === 'admin' && (
-                        <button 
+                        <button
                             onClick={() => onNavigate('admin')}
                             style={{
                                 background: currentPage === 'admin' ? 'rgba(255, 255, 255, 0.15)' : 'transparent',
@@ -172,7 +173,7 @@ function Navbar({ currentUser, onNavigate, currentPage, onLogout, onOpenLogin, i
                                     fontSize: '1rem',
                                     boxShadow: '0 4px 12px rgba(0,0,0,0.3)'
                                 }}>
-                                    {currentUser.name.charAt(0)}
+                                    {avatarInitial}
                                 </div>
                                 <div style={{ display: 'flex', flexDirection: 'column' }}>
                                     <span style={{ fontWeight: '600', fontSize: '0.95rem', lineHeight: '1.2' }}>
@@ -183,7 +184,7 @@ function Navbar({ currentUser, onNavigate, currentPage, onLogout, onOpenLogin, i
                                     </span>
                                 </div>
                             </div>
-                            <button 
+                            <button
                                 onClick={onLogout}
                                 className="btn-secondary"
                                 style={{ padding: '8px 16px', fontSize: '0.85rem' }}
@@ -192,7 +193,7 @@ function Navbar({ currentUser, onNavigate, currentPage, onLogout, onOpenLogin, i
                             </button>
                         </div>
                     ) : (
-                        <button 
+                        <button
                             onClick={onOpenLogin}
                             className="btn-primary"
                             style={{ padding: '10px 24px', fontSize: '0.95rem' }}
@@ -206,7 +207,7 @@ function Navbar({ currentUser, onNavigate, currentPage, onLogout, onOpenLogin, i
                 <div className="mobile-trigger-container" style={{ display: 'none' }}>
                     {currentUser ? (
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <div 
+                            <div
                                 onClick={() => setIsDrawerOpen(true)}
                                 style={{
                                     width: '36px',
@@ -224,9 +225,9 @@ function Navbar({ currentUser, onNavigate, currentPage, onLogout, onOpenLogin, i
                                     transition: 'all 0.2s ease'
                                 }}
                             >
-                                {currentUser.name.charAt(0)}
+                                {avatarInitial}
                             </div>
-                            <button 
+                            <button
                                 onClick={onLogout}
                                 className="btn-secondary"
                                 style={{ padding: '6px 10px', fontSize: '0.75rem', minHeight: '32px', display: 'flex', alignItems: 'center', gap: '4px' }}
@@ -235,7 +236,7 @@ function Navbar({ currentUser, onNavigate, currentPage, onLogout, onOpenLogin, i
                             </button>
                         </div>
                     ) : (
-                        <button 
+                        <button
                             onClick={onOpenLogin}
                             className="btn-primary"
                             style={{ padding: '8px 14px', fontSize: '0.85rem', minHeight: '36px' }}
@@ -247,14 +248,15 @@ function Navbar({ currentUser, onNavigate, currentPage, onLogout, onOpenLogin, i
             </div>
 
             {/* Slide-out Mobile Side-Drawer Menu */}
-            <div 
+            <div
                 className={`mobile-drawer-overlay ${isDrawerOpen ? 'open' : ''}`}
                 onClick={() => setIsDrawerOpen(false)}
             />
             <div className={`mobile-drawer-content ${isDrawerOpen ? 'open' : ''}`}>
-                <button 
+                <button
                     className="mobile-drawer-close"
                     onClick={() => setIsDrawerOpen(false)}
+                    aria-label="Close menu"
                 >
                     <i className="fas fa-times"></i>
                 </button>
@@ -262,7 +264,7 @@ function Navbar({ currentUser, onNavigate, currentPage, onLogout, onOpenLogin, i
                 {currentUser && (
                     <div className="mobile-drawer-profile">
                         <div className="mobile-drawer-avatar" style={{ background: currentUser.role === 'admin' ? 'var(--primary-gradient)' : 'var(--secondary-gradient)' }}>
-                            {currentUser.name.charAt(0)}
+                            {avatarInitial}
                         </div>
                         <h3 className="mobile-drawer-name">{currentUser.name}</h3>
                         <span className="mobile-drawer-role" style={{ color: currentUser.role === 'admin' ? '#a855f7' : '#3b82f6' }}>
@@ -284,7 +286,7 @@ function Navbar({ currentUser, onNavigate, currentPage, onLogout, onOpenLogin, i
                 )}
 
                 <nav className="mobile-drawer-nav">
-                    <button 
+                    <button
                         onClick={() => { onNavigate('home'); setIsDrawerOpen(false); }}
                         className={`mobile-drawer-link ${currentPage === 'home' ? 'active' : ''}`}
                     >
@@ -292,7 +294,7 @@ function Navbar({ currentUser, onNavigate, currentPage, onLogout, onOpenLogin, i
                     </button>
 
                     {currentUser && currentUser.role === 'student' && (
-                        <button 
+                        <button
                             onClick={() => { onNavigate('dashboard'); setIsDrawerOpen(false); }}
                             className={`mobile-drawer-link ${currentPage === 'dashboard' ? 'active' : ''}`}
                         >
@@ -301,7 +303,7 @@ function Navbar({ currentUser, onNavigate, currentPage, onLogout, onOpenLogin, i
                     )}
 
                     {currentUser && currentUser.role === 'teacher' && (
-                        <button 
+                        <button
                             onClick={() => { onNavigate('teacher'); setIsDrawerOpen(false); }}
                             className={`mobile-drawer-link ${currentPage === 'teacher' ? 'active' : ''}`}
                         >
@@ -310,7 +312,7 @@ function Navbar({ currentUser, onNavigate, currentPage, onLogout, onOpenLogin, i
                     )}
 
                     {currentUser && currentUser.role === 'admin' && (
-                        <button 
+                        <button
                             onClick={() => { onNavigate('admin'); setIsDrawerOpen(false); }}
                             className={`mobile-drawer-link ${currentPage === 'admin' ? 'active' : ''}`}
                         >
@@ -319,7 +321,7 @@ function Navbar({ currentUser, onNavigate, currentPage, onLogout, onOpenLogin, i
                     )}
 
                     {currentUser && (
-                        <button 
+                        <button
                             onClick={() => { onLogout(); setIsDrawerOpen(false); }}
                             className="mobile-drawer-link"
                             style={{ marginTop: 'auto', background: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', border: '1px solid rgba(239, 68, 68, 0.2)' }}

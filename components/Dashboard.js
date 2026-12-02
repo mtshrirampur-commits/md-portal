@@ -22,16 +22,18 @@ function Dashboard({ currentUser, onStartExam, onStartReview }) {
                     api.getUsers()
                 ]);
                 setAllExams(fetchedExams);
-                setExams(fetchedExams.filter(e => {
+                setExams((fetchedExams || []).filter(e => {
                     const batches = e.assignedBatches || [];
+                    if (e.assignedBatch === 'All Batches' || batches.includes('All Batches')) return true;
                     if (batches.length === 0 && !e.assignedBatch) return false;
                     if (e.assignedBatch && e.assignedBatch === currentUser.batch) return true;
                     return batches.includes(currentUser.batch);
                 }));
-                setAllResults(fetchedResults);
-                setResults(fetchedResults.filter(r => r.studentId === currentUser.id));
-                setDpqs(fetchedDpqs.filter(d => {
+                setAllResults(fetchedResults || []);
+                setResults((fetchedResults || []).filter(r => String(r.studentId) === String(currentUser.id)));
+                setDpqs((fetchedDpqs || []).filter(d => {
                     const batches = d.homeworkForBatches || [];
+                    if (d.homeworkForBatch === 'All Batches' || batches.includes('All Batches')) return true;
                     if (batches.length === 0 && !d.homeworkForBatch) return false;
                     if (d.homeworkForBatch && d.homeworkForBatch === currentUser.batch) return true;
                     return batches.includes(currentUser.batch);
@@ -60,6 +62,7 @@ function Dashboard({ currentUser, onStartExam, onStartReview }) {
     // UI states for DPQ modal/drawer
     const [activeDpq, setActiveDpq] = React.useState(null);
     const [selectedDpqOption, setSelectedDpqOption] = React.useState(null);
+    const [selectedDpqMultiAnswers, setSelectedDpqMultiAnswers] = React.useState({});
     const [isDpqSubmitted, setIsDpqSubmitted] = React.useState(false);
 
     // Navigation Tab state
@@ -74,17 +77,23 @@ function Dashboard({ currentUser, onStartExam, onStartReview }) {
     const [leaderboardMode, setLeaderboardMode] = React.useState('cumulative'); // 'cumulative' | 'test'
     const [selectedLeaderboardExamId, setSelectedLeaderboardExamId] = React.useState('exam-thermo-shm');
 
+    React.useEffect(() => {
+        const examsWithResults = allExams.filter(e => allResults.some(r => String(r.examId) === String(e.id)));
+        if (examsWithResults.length > 0 && !examsWithResults.some(e => String(e.id) === String(selectedLeaderboardExamId))) {
+            setSelectedLeaderboardExamId(examsWithResults[0].id);
+        }
+    }, [allExams, allResults, selectedLeaderboardExamId]);
+
     // Unread message count
-    const unreadCount = messages.filter(m => m.receiverId == currentUser.id && m.read === false).length;
+    const unreadCount = messages.filter(m => String(m.receiverId) === String(currentUser.id) && m.read === false).length;
 
     const handleOpenDoubts = async () => {
         setActiveTab('doubts');
-        // Mark all received messages as read
-        const unread = messages.filter(m => m.receiverId == currentUser.id && m.read === false);
+        const unread = messages.filter(m => String(m.receiverId) === String(currentUser.id) && m.read === false);
         for (const msg of unread) {
             await api.markMessageRead(msg.id);
         }
-        setMessages(prev => prev.map(m => m.receiverId == currentUser.id ? { ...m, read: true } : m));
+        setMessages(prev => prev.map(m => String(m.receiverId) === String(currentUser.id) ? { ...m, read: true } : m));
     };
 
     // Previous Year Papers state
@@ -98,16 +107,35 @@ function Dashboard({ currentUser, onStartExam, onStartReview }) {
     });
 
     const handleDpqSubmit = async (dpq) => {
-        if (selectedDpqOption === null) {
-            alert('Please select an option.');
-            return;
+        const hasSingleOptions = Array.isArray(dpq.options) && dpq.options.length > 0;
+        const hasMultiQuestions = Array.isArray(dpq.questions) && dpq.questions.length > 0;
+
+        if (hasSingleOptions) {
+            if (selectedDpqOption === null) {
+                alert('Please select an option.');
+                return;
+            }
+        } else if (hasMultiQuestions) {
+            if (Object.keys(selectedDpqMultiAnswers).length === 0) {
+                alert('Please mark at least one answer in the sheet.');
+                return;
+            }
         }
-        const isCorrect = selectedDpqOption === dpq.correctOption;
+
+        let isCorrect = true;
+        if (hasSingleOptions) {
+            isCorrect = selectedDpqOption === dpq.correctOption;
+        } else if (hasMultiQuestions) {
+            const correctCount = dpq.questions.filter((q, idx) => selectedDpqMultiAnswers[idx] === q.correctOption).length;
+            isCorrect = correctCount >= Math.ceil(dpq.questions.length / 2);
+        }
+
         const newAttempt = {
             id: 'dpq-att-' + Date.now(),
             dpqId: dpq.id,
-            studentId: currentUser.id,
-            selectedOption: selectedDpqOption,
+            studentId: String(currentUser.id),
+            selectedOption: hasSingleOptions ? selectedDpqOption : -1,
+            multiAnswers: hasMultiQuestions ? selectedDpqMultiAnswers : undefined,
             correct: isCorrect,
             date: new Date().toISOString()
         };
@@ -124,28 +152,35 @@ function Dashboard({ currentUser, onStartExam, onStartReview }) {
     const [selectedTeacherId, setSelectedTeacherId] = React.useState('');
     const [messageFile, setMessageFile] = React.useState(null);
     const [messageFileType, setMessageFileType] = React.useState('');
+    const [messageFileName, setMessageFileName] = React.useState('');
+    const [isUploadingChatFile, setIsUploadingChatFile] = React.useState(false);
 
     const handleSendMessage = async () => {
         if (!selectedTeacherId) return alert('Please select a teacher.');
-        if (!messageText && !messageFile) return alert('Please enter a message or upload a file.');
+        if (!messageText.trim() && !messageFile) return alert('Please enter a message or upload a file.');
         try {
-            const teacher = users.find(u => u.id === selectedTeacherId);
+            const teacher = users.find(u => String(u.id) === String(selectedTeacherId));
+            if (!teacher) return alert('Selected teacher was not found.');
             const newMsg = {
-                senderId: currentUser.id,
+                senderId: String(currentUser.id),
                 senderName: currentUser.name,
                 senderRole: 'student',
-                receiverId: teacher.id,
+                receiverId: String(teacher.id),
                 receiverName: teacher.name,
                 receiverRole: 'teacher',
-                text: messageText,
+                text: messageText.trim(),
                 fileUrl: messageFile,
-                fileType: messageFileType
+                fileType: messageFileType,
+                fileName: messageFileName
             };
             const saved = await api.sendMessage(newMsg);
             setMessages(prev => [...prev, saved]);
             setMessageText('');
             setMessageFile(null);
             setMessageFileType('');
+            setMessageFileName('');
+            const fileEl = document.getElementById('studentFile');
+            if (fileEl) fileEl.value = '';
         } catch (err) {
             alert('Failed to send message');
         }
@@ -153,12 +188,14 @@ function Dashboard({ currentUser, onStartExam, onStartReview }) {
 
     const handleOpenDpq = (dpq) => {
         setActiveDpq(dpq);
-        const pastAttempt = dpqAttempts.find(a => a.dpqId === dpq.id && a.studentId === currentUser.id);
+        const pastAttempt = dpqAttempts.find(a => String(a.dpqId) === String(dpq.id) && String(a.studentId) === String(currentUser.id));
         if (pastAttempt) {
             setSelectedDpqOption(pastAttempt.selectedOption);
+            setSelectedDpqMultiAnswers(pastAttempt.multiAnswers || {});
             setIsDpqSubmitted(true);
         } else {
             setSelectedDpqOption(null);
+            setSelectedDpqMultiAnswers({});
             setIsDpqSubmitted(false);
         }
     };
@@ -168,7 +205,7 @@ function Dashboard({ currentUser, onStartExam, onStartReview }) {
         const subjects = ['Physics', 'Chemistry', 'Mathematics', 'Biology'];
         return subjects.map(sub => {
             const subResults = results.filter(res => {
-                const exam = exams.find(e => e.id === res.examId);
+                const exam = allExams.find(e => String(e.id) === String(res.examId));
                 return exam && exam.subject === sub;
             });
 
@@ -213,21 +250,22 @@ function Dashboard({ currentUser, onStartExam, onStartReview }) {
     // Generate Dynamic Leaderboard
     const getLeaderboard = () => {
         
-        // Group results by studentName
         const studentMap = {};
         allResults.forEach(res => {
-            if (!studentMap[res.studentName]) {
-                studentMap[res.studentName] = {
+            const key = String(res.studentId || res.studentName);
+            if (!studentMap[key]) {
+                studentMap[key] = {
+                    studentId: res.studentId !== undefined ? String(res.studentId) : '',
                     name: res.studentName,
                     completedCount: 0,
                     totalPercentageSum: 0,
                     highestScore: 0
                 };
             }
-            studentMap[res.studentName].completedCount += 1;
-            studentMap[res.studentName].totalPercentageSum += res.percentage;
-            if (res.percentage > studentMap[res.studentName].highestScore) {
-                studentMap[res.studentName].highestScore = res.percentage;
+            studentMap[key].completedCount += 1;
+            studentMap[key].totalPercentageSum += Number(res.percentage || 0);
+            if (Number(res.percentage || 0) > studentMap[key].highestScore) {
+                studentMap[key].highestScore = Number(res.percentage || 0);
             }
         });
 
@@ -248,6 +286,7 @@ function Dashboard({ currentUser, onStartExam, onStartReview }) {
             }
 
             return {
+                studentId: student.studentId,
                 name: student.name,
                 completedCount: student.completedCount,
                 avgPercentage,
@@ -811,7 +850,7 @@ function Dashboard({ currentUser, onStartExam, onStartReview }) {
                                     gap: '24px'
                                 }}>
                                     {dpqs.map(dpq => {
-                                        const attempt = dpqAttempts.find(a => a.dpqId === dpq.id && a.studentId === currentUser.id);
+                                        const attempt = dpqAttempts.find(a => String(a.dpqId) === String(dpq.id) && String(a.studentId) === String(currentUser.id));
                                         const isSolved = !!attempt;
 
                                         return (
@@ -910,7 +949,7 @@ function Dashboard({ currentUser, onStartExam, onStartReview }) {
                                                         <td style={{ padding: '20px 24px' }}>
                                                             <button 
                                                                 onClick={() => {
-                                                                    const exam = exams.find(e => e.id === res.examId);
+                                                                    const exam = allExams.find(e => String(e.id) === String(res.examId));
                                                                     if (exam) {
                                                                         onStartReview(exam, res);
                                                                     } else {
@@ -1473,7 +1512,7 @@ function Dashboard({ currentUser, onStartExam, onStartReview }) {
                                                         }
 
                                                         // Highlight active user row
-                                                        const isCurrentUser = student.name === currentUser.name;
+                                                        const isCurrentUser = (student.studentId && String(student.studentId) === String(currentUser.id)) || student.name === currentUser.name;
                                                         if (isCurrentUser) {
                                                             rowStyle.border = '2px solid rgba(168, 85, 247, 0.4)';
                                                             rowStyle.background = 'rgba(168, 85, 247, 0.05)';
@@ -1481,7 +1520,7 @@ function Dashboard({ currentUser, onStartExam, onStartReview }) {
 
                                                         return (
                                                             <tr 
-                                                                key={student.name} 
+                                                                key={student.studentId || student.name + '-' + index} 
                                                                 style={rowStyle} 
                                                                 onMouseOver={(e) => { e.currentTarget.style.background = isCurrentUser ? 'rgba(168, 85, 247, 0.08)' : 'rgba(255,255,255,0.03)'; }} 
                                                                 onMouseOut={(e) => { e.currentTarget.style.background = isCurrentUser ? 'rgba(168, 85, 247, 0.05)' : 'transparent'; }}
@@ -1552,12 +1591,15 @@ function Dashboard({ currentUser, onStartExam, onStartReview }) {
                     padding: '24px'
                 }}>
                     <div className="glass-panel animate-fade-in" style={{
-                        maxWidth: '680px',
+                        maxWidth: '720px',
                         width: '100%',
+                        maxHeight: '90vh',
+                        overflowY: 'auto',
                         padding: '40px',
                         position: 'relative',
                         boxShadow: '0 0 50px rgba(0,0,0,0.5)',
-                        border: '1px solid var(--border-glass)'
+                        border: '1px solid var(--border-glass)',
+                        background: '#111827'
                     }}>
                         {/* Close button */}
                         <button 
@@ -1585,9 +1627,9 @@ function Dashboard({ currentUser, onStartExam, onStartReview }) {
                         </button>
 
                         {/* Header */}
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '24px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '24px', flexWrap: 'wrap' }}>
                             <span className="badge" style={{ background: 'rgba(59, 130, 246, 0.2)', color: '#60a5fa' }}>{activeDpq.subject}</span>
-                            <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Target Batch: {activeDpq.homeworkForBatch}</span>
+                            <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Target Batch: {activeDpq.homeworkForBatches ? activeDpq.homeworkForBatches.join(', ') : (activeDpq.homeworkForBatch || 'All Batches')}</span>
                             {activeDpq.fileUrl && <span className="badge" style={{ background: 'rgba(16, 185, 129, 0.2)', color: '#34d399' }}><i className="fas fa-paperclip"></i> Attachment</span>}
                         </div>
 
@@ -1628,87 +1670,131 @@ function Dashboard({ currentUser, onStartExam, onStartReview }) {
                             {activeDpq.questionText}
                         </h2>
 
-                        {/* Options */}
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginBottom: '32px' }}>
-                            {activeDpq.options.map((optText, idx) => {
-                                const isSelected = selectedDpqOption === idx;
-                                
-                                // Styling depending on submission status
-                                let borderStyle = '1px solid var(--border-glass)';
-                                let bgStyle = 'rgba(0,0,0,0.3)';
-                                let iconColor = 'var(--text-muted)';
-                                
-                                if (isDpqSubmitted) {
-                                    if (idx === activeDpq.correctOption) {
-                                        borderStyle = '2px solid #10b981';
-                                        bgStyle = 'rgba(16, 185, 129, 0.15)';
-                                        iconColor = '#10b981';
-                                    } else if (isSelected) {
-                                        borderStyle = '2px solid #ef4444';
-                                        bgStyle = 'rgba(239, 68, 68, 0.15)';
-                                        iconColor = '#ef4444';
-                                    }
-                                } else if (isSelected) {
-                                    borderStyle = '2px solid #3b82f6';
-                                    bgStyle = 'rgba(59, 130, 246, 0.15)';
-                                    iconColor = '#3b82f6';
-                                }
+                        {/* Single MCQ Options */}
+                        {Array.isArray(activeDpq.options) && activeDpq.options.length > 0 && (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginBottom: '32px' }}>
+                                {activeDpq.options.map((optText, idx) => {
+                                    const isSelected = selectedDpqOption === idx;
+                                    let borderStyle = '1px solid var(--border-glass)';
+                                    let bgStyle = 'rgba(0,0,0,0.3)';
+                                    let iconColor = 'var(--text-muted)';
 
-                                return (
-                                    <div 
-                                        key={idx}
-                                        onClick={() => { if (!isDpqSubmitted) setSelectedDpqOption(idx); }}
-                                        style={{
-                                            padding: '16px 20px',
-                                            borderRadius: '12px',
-                                            background: bgStyle,
-                                            border: borderStyle,
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            gap: '12px',
-                                            cursor: isDpqSubmitted ? 'default' : 'pointer',
-                                            transition: 'all 0.2s ease'
-                                        }}
-                                    >
-                                        <div style={{
-                                            width: '20px',
-                                            height: '20px',
-                                            borderRadius: '50%',
-                                            border: isSelected || (isDpqSubmitted && idx === activeDpq.correctOption) ? `6px solid ${iconColor}` : '2px solid var(--text-muted)',
-                                            background: 'transparent',
-                                            flexShrink: 0
-                                        }} />
-                                        <span style={{ fontSize: '1.05rem', color: isSelected || (isDpqSubmitted && idx === activeDpq.correctOption) ? 'white' : 'var(--text-main)' }}>
-                                            {optText}
-                                        </span>
-                                        {isDpqSubmitted && idx === activeDpq.correctOption && (
-                                            <i className="fas fa-check-circle" style={{ marginLeft: 'auto', color: '#10b981', fontSize: '1.2rem' }}></i>
-                                        )}
-                                        {isDpqSubmitted && isSelected && idx !== activeDpq.correctOption && (
-                                            <i className="fas fa-times-circle" style={{ marginLeft: 'auto', color: '#ef4444', fontSize: '1.2rem' }}></i>
-                                        )}
+                                    if (isDpqSubmitted) {
+                                        if (idx === activeDpq.correctOption) {
+                                            borderStyle = '2px solid #10b981';
+                                            bgStyle = 'rgba(16, 185, 129, 0.15)';
+                                            iconColor = '#10b981';
+                                        } else if (isSelected) {
+                                            borderStyle = '2px solid #ef4444';
+                                            bgStyle = 'rgba(239, 68, 68, 0.15)';
+                                            iconColor = '#ef4444';
+                                        }
+                                    } else if (isSelected) {
+                                        borderStyle = '2px solid #3b82f6';
+                                        bgStyle = 'rgba(59, 130, 246, 0.15)';
+                                        iconColor = '#3b82f6';
+                                    }
+
+                                    return (
+                                        <div
+                                            key={idx}
+                                            onClick={() => { if (!isDpqSubmitted) setSelectedDpqOption(idx); }}
+                                            style={{
+                                                padding: '16px 20px',
+                                                borderRadius: '12px',
+                                                background: bgStyle,
+                                                border: borderStyle,
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                gap: '12px',
+                                                cursor: isDpqSubmitted ? 'default' : 'pointer',
+                                                transition: 'all 0.2s ease'
+                                            }}
+                                        >
+                                            <div style={{
+                                                width: '20px',
+                                                height: '20px',
+                                                borderRadius: '50%',
+                                                border: isSelected || (isDpqSubmitted && idx === activeDpq.correctOption) ? `6px solid ${iconColor}` : '2px solid var(--text-muted)',
+                                                background: 'transparent',
+                                                flexShrink: 0
+                                            }} />
+                                            <span style={{ fontSize: '1.05rem', color: isSelected || (isDpqSubmitted && idx === activeDpq.correctOption) ? 'white' : 'var(--text-main)' }}>
+                                                {optText}
+                                            </span>
+                                            {isDpqSubmitted && idx === activeDpq.correctOption && (
+                                                <i className="fas fa-check-circle" style={{ marginLeft: 'auto', color: '#10b981', fontSize: '1.2rem' }}></i>
+                                            )}
+                                            {isDpqSubmitted && isSelected && idx !== activeDpq.correctOption && (
+                                                <i className="fas fa-times-circle" style={{ marginLeft: 'auto', color: '#ef4444', fontSize: '1.2rem' }}></i>
+                                            )}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+
+                        {/* Multi-Question Uploaded Sheet Grid */}
+                        {(!activeDpq.options || activeDpq.options.length === 0) && Array.isArray(activeDpq.questions) && activeDpq.questions.length > 0 && (
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '12px', marginBottom: '28px' }}>
+                                {activeDpq.questions.map((q, qIdx) => (
+                                    <div key={qIdx} style={{ background: 'rgba(255,255,255,0.03)', padding: '12px', borderRadius: '10px', border: '1px solid var(--border-glass)' }}>
+                                        <div style={{ color: 'white', fontWeight: '700', marginBottom: '8px' }}>Q{qIdx + 1}</div>
+                                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                                            {(q.options || ['A', 'B', 'C', 'D']).map((optLabel, optIdx) => {
+                                                const isSel = selectedDpqMultiAnswers[qIdx] === optIdx;
+                                                let bg = 'rgba(255,255,255,0.06)';
+                                                let border = '1px solid var(--border-glass)';
+                                                if (isDpqSubmitted) {
+                                                    if (q.correctOption === optIdx) { bg = '#10b981'; border = '1px solid #10b981'; }
+                                                    else if (isSel) { bg = '#ef4444'; border = '1px solid #ef4444'; }
+                                                } else if (isSel) {
+                                                    bg = '#3b82f6'; border = '1px solid #3b82f6';
+                                                }
+                                                return (
+                                                    <button
+                                                        key={optIdx}
+                                                        type="button"
+                                                        disabled={isDpqSubmitted}
+                                                        onClick={() => setSelectedDpqMultiAnswers(prev => ({ ...prev, [qIdx]: optIdx }))}
+                                                        style={{ width: '32px', height: '32px', borderRadius: '50%', background: bg, border, color: 'white', fontWeight: '700', cursor: isDpqSubmitted ? 'default' : 'pointer' }}
+                                                    >
+                                                        {optLabel}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
                                     </div>
-                                );
-                            })}
-                        </div>
+                                ))}
+                            </div>
+                        )}
 
                         {/* Solution section / Submit button */}
                         {isDpqSubmitted ? (
-                            <div className="animate-fade-in" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-glass)', padding: '24px', borderRadius: '16px' }}>
-                                <h4 style={{ color: '#60a5fa', fontSize: '0.95rem', textTransform: 'uppercase', marginBottom: '8px', fontWeight: '700' }}>
-                                    <i className="fas fa-lightbulb"></i> Concept & Solution Explanation:
+                            <div className="animate-fade-in" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-glass)', padding: '24px', borderRadius: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                                <h4 style={{ color: '#60a5fa', fontSize: '0.95rem', textTransform: 'uppercase', margin: 0, fontWeight: '700' }}>
+                                    <i className="fas fa-lightbulb"></i> Concept &amp; Solution Explanation:
                                 </h4>
                                 <p style={{ color: 'var(--text-main)', fontSize: '1rem', lineHeight: '1.5', margin: 0 }}>
-                                    {activeDpq.solutionExplanation}
+                                    {activeDpq.solutionExplanation || 'Review the attached answer key or sheet above.'}
                                 </p>
+                                {activeDpq.ansUrl && (
+                                    <div>
+                                        <a href={activeDpq.ansUrl} target="_blank" rel="noopener noreferrer" className="btn-primary" style={{ padding: '10px 18px', fontSize: '0.9rem' }}>
+                                            <i className="fas fa-key"></i> Open Attached Answer Key
+                                        </a>
+                                    </div>
+                                )}
                             </div>
                         ) : (
-                            <button 
+                            <button
                                 onClick={() => handleDpqSubmit(activeDpq)}
                                 className="btn-primary"
                                 style={{ width: '100%', padding: '16px', fontSize: '1.1rem', justifyContent: 'center', background: 'var(--secondary-gradient)', boxShadow: '0 0 20px rgba(59, 130, 246, 0.3)' }}
                             >
-                                Submit Answer
+                                {(Array.isArray(activeDpq.options) && activeDpq.options.length > 0) || (Array.isArray(activeDpq.questions) && activeDpq.questions.length > 0)
+                                    ? 'Submit Answer'
+                                    : 'Mark as Reviewed & View Answer Key'}
                             </button>
                         )}
                     </div>
@@ -1740,15 +1826,15 @@ function Dashboard({ currentUser, onStartExam, onStartReview }) {
                                 </div>
                                 <h2 style={{ fontSize:'2rem', color:'white', marginBottom:'8px' }}>Previous Year Questions</h2>
                                 <p style={{ color:'var(--text-muted)', fontSize:'1rem', maxWidth:'550px' }}>
-                                    Curated from official NTA &amp; CET Cell portals. JEE Main (2018â€“2024), JEE Advanced (2018â€“2024), NEET (2020â€“2024), MHT-CET (2022â€“2024).
+                                    Curated from official NTA &amp; CET Cell portals. JEE Main (2018–2024), JEE Advanced (2018–2024), NEET (2020–2024), MHT-CET (2022–2024).
                                 </p>
                             </div>
                             <div style={{ display:'flex', gap:'16px', flexWrap:'wrap' }}>
                                 {[
-                                    { label:'JEE Main', count:7, color:'#6366f1' },
-                                    { label:'JEE Advanced', count:7, color:'#8b5cf6' },
-                                    { label:'NEET', count:5, color:'#10b981' },
-                                    { label:'MHT-CET', count:3, color:'#f59e0b' },
+                                    { label:'JEE Main', count: pyps.filter(p => p.exam === 'JEE Main').length, color:'#6366f1' },
+                                    { label:'JEE Advanced', count: pyps.filter(p => p.exam === 'JEE Advanced').length, color:'#8b5cf6' },
+                                    { label:'NEET', count: pyps.filter(p => p.exam === 'NEET').length, color:'#10b981' },
+                                    { label:'MHT-CET', count: pyps.filter(p => p.exam === 'MHT-CET').length, color:'#f59e0b' },
                                 ].map(stat => (
                                     <div key={stat.label} className="glass-panel" style={{ padding:'16px 20px', textAlign:'center', background:'rgba(0,0,0,0.3)', minWidth:'80px' }}>
                                         <span style={{ fontSize:'1.8rem', fontWeight:'800', fontFamily:'Outfit', color:stat.color, display:'block' }}>{stat.count}</span>
@@ -1866,30 +1952,42 @@ function Dashboard({ currentUser, onStartExam, onStartReview }) {
                                         </div>
                                     </div>
 
-                                    {/* Action Button */}
-                                    <a
-                                        href={paper.url}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        style={{
-                                            display:'flex', alignItems:'center', justifyContent:'center', gap:'10px',
-                                            padding:'14px 20px',
-                                            borderRadius:'12px',
-                                            background:`linear-gradient(135deg, ${paper.color} 0%, ${paper.color}cc 100%)`,
-                                            color:'white',
-                                            textDecoration:'none',
-                                            fontWeight:'700',
-                                            fontSize:'0.95rem',
-                                            transition:'all 0.2s',
-                                            boxShadow:`0 4px 20px ${paper.color}30`,
-                                            marginTop:'4px'
-                                        }}
-                                        onMouseOver={e => { e.currentTarget.style.transform='translateY(-2px)'; e.currentTarget.style.boxShadow=`0 8px 30px ${paper.color}50`; }}
-                                        onMouseOut={e => { e.currentTarget.style.transform='translateY(0)'; e.currentTarget.style.boxShadow=`0 4px 20px ${paper.color}30`; }}
-                                    >
-                                        <i className="fas fa-arrow-up-right-from-square"></i>
-                                        Access {paper.year} Papers
-                                    </a>
+                                    {/* Action Buttons */}
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '4px' }}>
+                                        <a
+                                            href={paper.url}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            style={{
+                                                display:'flex', alignItems:'center', justifyContent:'center', gap:'10px',
+                                                padding:'14px 20px',
+                                                borderRadius:'12px',
+                                                background:`linear-gradient(135deg, ${paper.color} 0%, ${paper.color}cc 100%)`,
+                                                color:'white',
+                                                textDecoration:'none',
+                                                fontWeight:'700',
+                                                fontSize:'0.95rem',
+                                                transition:'all 0.2s',
+                                                boxShadow:`0 4px 20px ${paper.color}30`
+                                            }}
+                                            onMouseOver={e => { e.currentTarget.style.transform='translateY(-2px)'; e.currentTarget.style.boxShadow=`0 8px 30px ${paper.color}50`; }}
+                                            onMouseOut={e => { e.currentTarget.style.transform='translateY(0)'; e.currentTarget.style.boxShadow=`0 4px 20px ${paper.color}30`; }}
+                                        >
+                                            <i className="fas fa-external-link-alt"></i>
+                                            Access {paper.year} Papers
+                                        </a>
+                                        {paper.ansUrl && (
+                                            <a
+                                                href={paper.ansUrl}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="btn-secondary"
+                                                style={{ padding: '10px 16px', fontSize: '0.88rem', borderRadius: '10px', justifyContent: 'center' }}
+                                            >
+                                                <i className="fas fa-key" style={{ color: '#10b981' }}></i> View Answer Key / Solutions
+                                            </a>
+                                        )}
+                                    </div>
                                 </div>
                             ))}
                         </div>
@@ -1933,18 +2031,31 @@ function Dashboard({ currentUser, onStartExam, onStartReview }) {
                                     </div>
                                     <div>
                                         <label style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: '8px', display: 'block' }}>Attach File (Optional)</label>
-                                        <input type="file" id="studentFile" style={{ display: 'none' }} accept="image/*,.pdf,.doc,.docx" onChange={(e) => {
+                                        <input type="file" id="studentFile" style={{ display: 'none' }} accept="image/*,.pdf,.doc,.docx" onChange={async (e) => {
                                             const file = e.target.files[0];
                                             if (!file) return;
-                                            const reader = new FileReader();
-                                            reader.onloadend = () => { setMessageFile(reader.result); setMessageFileType(file.type.startsWith('image/') ? 'image' : 'document'); };
-                                            reader.readAsDataURL(file);
+                                            setIsUploadingChatFile(true);
+                                            try {
+                                                const uploaded = await api.uploadFile(file);
+                                                setMessageFile(uploaded.url);
+                                                setMessageFileType(file.type.startsWith('image/') ? 'image' : 'document');
+                                                setMessageFileName(file.name);
+                                            } catch (err) {
+                                                alert(err.message || 'Failed to upload attachment');
+                                            } finally {
+                                                setIsUploadingChatFile(false);
+                                            }
                                         }} />
                                         <label htmlFor="studentFile" className="btn-secondary" style={{ cursor: 'pointer', display: 'block', textAlign: 'center' }}>
-                                            <i className="fas fa-upload"></i> {messageFile ? 'File Attached' : 'Upload Image/PDF'}
+                                            <i className={`fas ${isUploadingChatFile ? 'fa-spinner fa-spin' : 'fa-upload'}`}></i> {isUploadingChatFile ? 'Uploading...' : (messageFileName ? `Attached: ${messageFileName}` : 'Upload Image/PDF')}
                                         </label>
+                                        {messageFile && (
+                                            <button type="button" onClick={() => { setMessageFile(null); setMessageFileType(''); setMessageFileName(''); }} style={{ background: 'none', border: 'none', color: '#ef4444', fontSize: '0.8rem', cursor: 'pointer', marginTop: '6px' }}>
+                                                <i className="fas fa-times"></i> Remove attachment
+                                            </button>
+                                        )}
                                     </div>
-                                    <button className="btn-primary" onClick={handleSendMessage} style={{ marginTop: '8px' }}>
+                                    <button className="btn-primary" onClick={handleSendMessage} disabled={isUploadingChatFile} style={{ marginTop: '8px' }}>
                                         <i className="fas fa-paper-plane"></i> Send Message
                                     </button>
                                 </div>
@@ -1959,22 +2070,28 @@ function Dashboard({ currentUser, onStartExam, onStartReview }) {
                                         <p style={{ color: 'var(--text-muted)', margin: 0 }}>You haven't asked any doubts yet.</p>
                                     </div>
                                 ) : (
-                                    messages.map(msg => (
-                                        <div key={msg.id} style={{ background: msg.senderId === currentUser.id ? 'var(--primary-gradient)' : 'rgba(255,255,255,0.05)', padding: '16px', borderRadius: '16px', alignSelf: msg.senderId === currentUser.id ? 'flex-end' : 'flex-start', maxWidth: '85%' }}>
-                                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', gap: '16px' }}>
-                                                <span style={{ color: 'white', fontWeight: 'bold' }}>{msg.senderId === currentUser.id ? 'You' : msg.senderName + ' (' + msg.senderRole + ')'}</span>
-                                                <span style={{ color: 'rgba(255,255,255,0.6)', fontSize: '0.8rem' }}>{new Date(msg.createdAt).toLocaleString()}</span>
-                                            </div>
-                                            <p style={{ margin: 0, color: 'white', fontSize: '0.95rem' }}>{msg.text}</p>
-                                            {msg.fileUrl && (
-                                                <div style={{ marginTop: '12px' }}>
-                                                    <a href={msg.fileUrl} target="_blank" className="btn-secondary" style={{ padding: '6px 12px', fontSize: '0.85rem', display: 'inline-block', background: 'rgba(0,0,0,0.3)', border: 'none' }}>
-                                                        <i className="fas fa-paperclip"></i> View Attached {msg.fileType === 'image' ? 'Image' : 'Document'}
-                                                    </a>
+                                    messages.map((msg, mIdx) => {
+                                        const isMe = String(msg.senderId) === String(currentUser.id);
+                                        return (
+                                            <div key={msg.id || mIdx} style={{ background: isMe ? 'var(--primary-gradient)' : 'rgba(255,255,255,0.05)', padding: '16px', borderRadius: '16px', alignSelf: isMe ? 'flex-end' : 'flex-start', maxWidth: '85%' }}>
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', gap: '16px' }}>
+                                                    <span style={{ color: 'white', fontWeight: 'bold' }}>{isMe ? 'You' : msg.senderName + ' (' + msg.senderRole + ')'}</span>
+                                                    <span style={{ color: 'rgba(255,255,255,0.6)', fontSize: '0.8rem' }}>{new Date(msg.createdAt).toLocaleString()}</span>
                                                 </div>
-                                            )}
-                                        </div>
-                                    ))
+                                                {msg.text && <p style={{ margin: 0, color: 'white', fontSize: '0.95rem', whiteSpace: 'pre-line' }}>{msg.text}</p>}
+                                                {msg.fileUrl && (
+                                                    <div style={{ marginTop: '10px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                                                        {msg.fileType === 'image' && (
+                                                            <img src={msg.fileUrl} alt="Attachment" style={{ maxWidth: '260px', maxHeight: '200px', borderRadius: '8px', objectFit: 'cover', border: '1px solid rgba(255,255,255,0.2)' }} />
+                                                        )}
+                                                        <a href={msg.fileUrl} target="_blank" rel="noopener noreferrer" className="btn-secondary" style={{ padding: '6px 12px', fontSize: '0.85rem', display: 'inline-flex', width: 'fit-content', background: 'rgba(0,0,0,0.3)', border: 'none' }}>
+                                                            <i className="fas fa-paperclip"></i> View Attached {msg.fileType === 'image' ? 'Image' : 'Document'}
+                                                        </a>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        );
+                                    })
                                 )}
                             </div>
                         </div>

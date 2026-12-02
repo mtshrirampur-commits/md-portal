@@ -1,10 +1,17 @@
 function App() {
     const [currentUser, setCurrentUser] = React.useState(() => {
-        const saved = sessionStorage.getItem('apex_current_user');
-        return saved ? JSON.parse(saved) : null;
+        try {
+            const saved = sessionStorage.getItem('apex_current_user');
+            if (!saved) return null;
+            const parsed = JSON.parse(saved);
+            return parsed ? { ...parsed, id: String(parsed.id) } : null;
+        } catch (e) {
+            sessionStorage.removeItem('apex_current_user');
+            return null;
+        }
     });
 
-    const [currentPage, setCurrentPage] = React.useState('home'); // 'home' | 'dashboard' | 'admin' | 'exam'
+    const [currentPage, setCurrentPage] = React.useState('home'); // 'home' | 'dashboard' | 'admin' | 'teacher' | 'exam'
     const [activeExam, setActiveExam] = React.useState(null);
     const [showLogin, setShowLogin] = React.useState(false);
     const [reviewResult, setReviewResult] = React.useState(null);
@@ -18,21 +25,25 @@ function App() {
     React.useEffect(() => {
         api.getSettings().then(data => {
             if (data) {
-                if (!data.batches) {
-                    data.batches = ["8TH CBSE/STB", "9TH CBSE", "9TH STB", "10TH CBSE", "10TH STB", "11TH JEE/MHTCET", "11TH NEET", "12TH JEE/MHTCET", "12TH NEET"];
-                }
-                setSettings(data);
+                setSettings(prev => ({
+                    ...prev,
+                    ...data,
+                    instituteName: data.instituteName || prev.instituteName,
+                    topAchievers: Array.isArray(data.topAchievers) ? data.topAchievers : prev.topAchievers,
+                    batches: Array.isArray(data.batches) && data.batches.length > 0 ? data.batches : prev.batches
+                }));
             }
         });
     }, []);
 
     const handleLogin = (user) => {
-        setCurrentUser(user);
-        sessionStorage.setItem('apex_current_user', JSON.stringify(user));
+        const normalizedUser = { ...user, id: String(user.id) };
+        setCurrentUser(normalizedUser);
+        sessionStorage.setItem('apex_current_user', JSON.stringify(normalizedUser));
         setShowLogin(false);
-        if (user.role === 'admin') {
+        if (normalizedUser.role === 'admin') {
             setCurrentPage('admin');
-        } else if (user.role === 'teacher') {
+        } else if (normalizedUser.role === 'teacher') {
             setCurrentPage('teacher');
         } else {
             setCurrentPage('dashboard');
@@ -81,9 +92,13 @@ function App() {
         setCurrentPage(page);
     };
 
+    const portalPage = currentUser
+        ? (currentUser.role === 'admin' ? 'admin' : currentUser.role === 'teacher' ? 'teacher' : 'dashboard')
+        : 'home';
+
     return (
         <div>
-            <Navbar 
+            <Navbar
                 currentUser={currentUser}
                 currentPage={currentPage}
                 onNavigate={handleNavigate}
@@ -115,7 +130,7 @@ function App() {
                                         <i className="fas fa-rocket text-gradient" style={{ marginRight: '8px' }}></i> Next-Gen Academic Testing Platform
                                     </span>
 
-                                    <h1 style={{ fontSize: '4.5rem', fontWeight: '800', lineHeight: '1.1', color: 'white', marginBottom: '24px', maxWidth: '900px', margin: '0 auto 24px auto' }}>
+                                    <h1 style={{ fontSize: '4.5rem', fontWeight: '800', lineHeight: '1.1', color: 'white', maxWidth: '900px', margin: '0 auto 24px auto' }}>
                                         Master Your Exams with <span className="text-gradient">Precision Analytics</span>
                                     </h1>
 
@@ -123,25 +138,25 @@ function App() {
                                         State-of-the-art online exam platform built for rigorous coaching academies. Time-tested MCQ simulations, immediate scoring, and deep performance insights.
                                     </p>
 
-                                    <div style={{ display: 'flex', gap: '20px', justifyContent: 'center' }}>
+                                    <div style={{ display: 'flex', gap: '20px', justifyContent: 'center', flexWrap: 'wrap' }}>
                                         {currentUser ? (
-                                            <button 
-                                                onClick={() => handleNavigate(currentUser.role === 'admin' ? 'admin' : 'dashboard')}
+                                            <button
+                                                onClick={() => handleNavigate(portalPage)}
                                                 className="btn-primary"
                                                 style={{ padding: '18px 36px', fontSize: '1.1rem' }}
                                             >
                                                 <i className="fas fa-tachometer-alt"></i> Go to Your Portal
                                             </button>
                                         ) : (
-                                            <button 
+                                            <button
                                                 onClick={() => setShowLogin(true)}
                                                 className="btn-primary"
                                                 style={{ padding: '18px 36px', fontSize: '1.1rem' }}
                                             >
-                                                <i className="fas fa-sign-in-alt"></i> Student / Director Login
+                                                <i className="fas fa-sign-in-alt"></i> Student / Faculty Login
                                             </button>
                                         )}
-                                        <a 
+                                        <a
                                             href="#features"
                                             className="btn-secondary"
                                             style={{ padding: '18px 36px', fontSize: '1.1rem' }}
@@ -221,10 +236,10 @@ function App() {
                                         </span>
                                         <h2 style={{ fontSize: '2.2rem', color: 'white', marginBottom: '12px' }}>Ready to test the platform right now?</h2>
                                         <p style={{ color: 'var(--text-muted)', fontSize: '1.1rem', maxWidth: '650px' }}>
-                                            You can instantly test both roles. Click Login and use the <strong>Admin</strong>, <strong>Teacher</strong>, or <strong>Student</strong> auto-fill buttons!
+                                            You can instantly test all roles. Click Login and use the <strong>Admin</strong>, <strong>Teacher</strong>, or <strong>Student</strong> auto-fill buttons!
                                         </p>
                                     </div>
-                                    <button 
+                                    <button
                                         onClick={() => setShowLogin(true)}
                                         className="btn-primary"
                                         style={{ padding: '18px 36px', fontSize: '1.15rem' }}
@@ -238,7 +253,7 @@ function App() {
                 )}
 
                 {currentPage === 'dashboard' && currentUser && currentUser.role === 'student' && (
-                    <Dashboard 
+                    <Dashboard
                         currentUser={currentUser}
                         onStartExam={handleStartExam}
                         onStartReview={handleStartReview}
@@ -250,11 +265,11 @@ function App() {
                 )}
 
                 {currentPage === 'teacher' && currentUser && currentUser.role === 'teacher' && (
-                    <TeacherDashboard currentUser={currentUser} settings={settings} />
+                    <TeacherDashboard currentUser={currentUser} />
                 )}
 
                 {currentPage === 'exam' && activeExam && currentUser && (
-                    <ExamTaking 
+                    <ExamTaking
                         exam={activeExam}
                         currentUser={currentUser}
                         onFinish={handleFinishExam}
@@ -294,10 +309,10 @@ function App() {
                     </div>
 
                     <div style={{ display: 'flex', gap: '20px', fontSize: '1.5rem' }}>
-                        <a href="https://www.instagram.com/maheshtutorials_shrirampur/" target="_blank" rel="noopener noreferrer" style={{ color: '#E1306C', transition: 'transform 0.2s' }} onMouseOver={e => e.currentTarget.style.transform = 'scale(1.1)'} onMouseOut={e => e.currentTarget.style.transform = 'scale(1)'}>
+                        <a href="https://www.instagram.com/maheshtutorials_shrirampur/" target="_blank" rel="noopener noreferrer" style={{ color: '#E1306C', transition: 'transform 0.2s' }} onMouseOver={e => e.currentTarget.style.transform = 'scale(1.1)'} onMouseOut={e => e.currentTarget.style.transform = 'scale(1)'} aria-label="Instagram">
                             <i className="fab fa-instagram"></i>
                         </a>
-                        <a href="https://www.facebook.com/mahesh.tutorials.2025/" target="_blank" rel="noopener noreferrer" style={{ color: '#1877F2', transition: 'transform 0.2s' }} onMouseOver={e => e.currentTarget.style.transform = 'scale(1.1)'} onMouseOut={e => e.currentTarget.style.transform = 'scale(1)'}>
+                        <a href="https://www.facebook.com/mahesh.tutorials.2025/" target="_blank" rel="noopener noreferrer" style={{ color: '#1877F2', transition: 'transform 0.2s' }} onMouseOver={e => e.currentTarget.style.transform = 'scale(1.1)'} onMouseOut={e => e.currentTarget.style.transform = 'scale(1)'} aria-label="Facebook">
                             <i className="fab fa-facebook"></i>
                         </a>
                     </div>
@@ -305,7 +320,7 @@ function App() {
             </footer>
 
             {showLogin && (
-                <Login 
+                <Login
                     onLogin={handleLogin}
                     onClose={() => setShowLogin(false)}
                     instituteName={settings.instituteName}

@@ -2,6 +2,7 @@
 
 html {
     font-size: 15px;
+    scroll-behavior: smooth;
 }
 
 :root {
@@ -9,7 +10,9 @@ html {
     --surface-glass: rgba(255, 255, 255, 0.04);
     --surface-glass-hover: rgba(255, 255, 255, 0.08);
     --surface-glass-active: rgba(255, 255, 255, 0.12);
+    --glass-bg: rgba(17, 24, 39, 0.92);
     --border-glass: rgba(255, 255, 255, 0.1);
+    --primary-color: #a855f7;
     --primary-gradient: linear-gradient(135deg, #6366f1 0%, #a855f7 100%);
     --primary-gradient-hover: linear-gradient(135deg, #4f46e5 0%, #9333ea 100%);
     --secondary-gradient: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
@@ -64,6 +67,14 @@ h1, h2, h3, h4, h5, h6 {
     box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.6);
 }
 
+.hover-scale {
+    transition: transform 0.2s ease;
+}
+
+.hover-scale:hover:not(:disabled) {
+    transform: scale(1.04);
+}
+
 /* Premium Buttons */
 .btn-primary {
     background: var(--primary-gradient);
@@ -83,13 +94,13 @@ h1, h2, h3, h4, h5, h6 {
     text-decoration: none;
 }
 
-.btn-primary:hover {
+.btn-primary:hover:not(:disabled) {
     background: var(--primary-gradient-hover);
     transform: translateY(-2px);
     box-shadow: 0 0 35px rgba(168, 85, 247, 0.5);
 }
 
-.btn-primary:active {
+.btn-primary:active:not(:disabled) {
     transform: translateY(0);
 }
 
@@ -111,7 +122,7 @@ h1, h2, h3, h4, h5, h6 {
     backdrop-filter: blur(10px);
 }
 
-.btn-secondary:hover {
+.btn-secondary:hover:not(:disabled) {
     background: var(--surface-glass-hover);
     border-color: rgba(255, 255, 255, 0.3);
     transform: translateY(-2px);
@@ -127,11 +138,23 @@ h1, h2, h3, h4, h5, h6 {
     border: none;
     cursor: pointer;
     transition: all 0.3s ease;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
 }
 
-.btn-danger:hover {
+.btn-danger:hover:not(:disabled) {
     background: #dc2626;
     box-shadow: 0 0 20px rgba(239, 68, 68, 0.4);
+}
+
+.btn-primary:disabled,
+.btn-secondary:disabled,
+.btn-danger:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+    transform: none !important;
 }
 
 /* Inputs & Forms */
@@ -152,6 +175,11 @@ h1, h2, h3, h4, h5, h6 {
     border-color: #a855f7;
     box-shadow: 0 0 15px rgba(168, 85, 247, 0.3);
     background: rgba(0, 0, 0, 0.5);
+}
+
+select.input-premium option {
+    background: #111827;
+    color: #f8fafc;
 }
 
 .input-label {
@@ -199,6 +227,12 @@ h1, h2, h3, h4, h5, h6 {
     display: inline-block;
 }
 
+.badge-primary {
+    background: rgba(99, 102, 241, 0.2);
+    color: #a5b4fc;
+    border: 1px solid rgba(99, 102, 241, 0.35);
+}
+
 .badge-success {
     background: var(--success-bg);
     color: var(--success-color);
@@ -224,13 +258,14 @@ h1, h2, h3, h4, h5, h6 {
     left: 0;
     right: 0;
     bottom: 0;
-    background: rgba(0, 0, 0, 0.7);
+    background: rgba(0, 0, 0, 0.75);
     backdrop-filter: blur(8px);
     z-index: 1000;
     display: flex;
     align-items: center;
     justify-content: center;
     padding: 20px;
+    overflow-y: auto;
     animation: fadeIn 0.3s ease;
 }
 
@@ -243,11 +278,19 @@ h1, h2, h3, h4, h5, h6 {
     padding: 40px;
     box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.8);
     position: relative;
+    margin: auto;
+}
+
+.mobile-scrollable-tabs {
+    max-width: 100%;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
 }
 
 /* Custom Scrollbar */
 ::-webkit-scrollbar {
     width: 8px;
+    height: 8px;
 }
 
 ::-webkit-scrollbar-track {
@@ -332,9 +375,10 @@ h1, h2, h3, h4, h5, h6 {
         cursor: pointer;
         transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
         position: relative;
-        padding: 6px 10px;
+        padding: 6px 4px;
         border-radius: 12px;
-        width: 20%;
+        flex: 1;
+        min-width: 0;
         min-height: 48px;
     }
 
@@ -558,32 +602,37 @@ h1, h2, h3, h4, h5, h6 {
         border-radius: 16px !important;
     }
 
-    /* Grid cards: single column on mobile */
-    div[style*="gridTemplateColumns: 'repeat(auto-fit, minmax(350px"] ,
-    div[style*="gridTemplateColumns: 'repeat(auto-fit, minmax(320px"] ,
-    div[style*="gridTemplateColumns: 'repeat(auto-fit, minmax(240px"] ,
-    div[style*="gridTemplateColumns: 'repeat(auto-fill, minmax(350px"] ,
-    div[style*="gridTemplateColumns: 'repeat(auto-fill, minmax(320px"] {
+    /* Grid cards: single column on mobile (matches rendered DOM kebab-case styles) */
+    div[style*="grid-template-columns: repeat(auto-fit, minmax(480px"],
+    div[style*="grid-template-columns: repeat(auto-fit, minmax(450px"],
+    div[style*="grid-template-columns: repeat(auto-fit, minmax(360px"],
+    div[style*="grid-template-columns: repeat(auto-fit, minmax(350px"],
+    div[style*="grid-template-columns: repeat(auto-fit, minmax(320px"],
+    div[style*="grid-template-columns: repeat(auto-fit, minmax(240px"],
+    div[style*="grid-template-columns: repeat(auto-fill, minmax(350px"],
+    div[style*="grid-template-columns: repeat(auto-fill, minmax(320px"] {
         grid-template-columns: 1fr !important;
         gap: 16px !important;
     }
 
     /* Two column grids become one */
-    div[style*="gridTemplateColumns: '1fr 2fr'"],
-    div[style*="gridTemplateColumns: 'repeat(2, 1fr)'"] {
+    div[style*="grid-template-columns: 1fr 2fr"],
+    div[style*="grid-template-columns: 1fr 1fr"],
+    div[style*="grid-template-columns: repeat(2, 1fr)"] {
         grid-template-columns: 1fr !important;
         gap: 16px !important;
     }
 
     /* Hero heading sizes */
-    h1[style*="fontSize: '2.5rem'"] { font-size: 1.5rem !important; }
-    h2[style*="fontSize: '1.8rem'"] { font-size: 1.3rem !important; }
-    h2[style*="fontSize: '2rem'"]   { font-size: 1.4rem !important; }
-    h1[style*="fontSize: '4.5rem'"] { font-size: 2.2rem !important; line-height: 1.2 !important; }
-    p[style*="fontSize: '1.25rem'"] { font-size: 0.95rem !important; }
+    h1[style*="font-size: 2.5rem"] { font-size: 1.5rem !important; }
+    h1[style*="font-size: 2.2rem"] { font-size: 1.45rem !important; }
+    h2[style*="font-size: 1.8rem"] { font-size: 1.3rem !important; }
+    h2[style*="font-size: 2rem"]   { font-size: 1.4rem !important; }
+    h1[style*="font-size: 4.5rem"] { font-size: 2.2rem !important; line-height: 1.2 !important; }
+    p[style*="font-size: 1.25rem"] { font-size: 0.95rem !important; }
 
-    /* Summary metric cards - side by side on mobile */
-    div[style*="display: 'flex'"][style*="gap: '16px'"] {
+    /* Summary metric cards - wrap nicely on mobile */
+    div[style*="display: flex"][style*="gap: 16px"] {
         flex-wrap: wrap;
         gap: 12px !important;
     }
@@ -592,7 +641,7 @@ h1, h2, h3, h4, h5, h6 {
     .glass-panel table {
         font-size: 0.8rem;
     }
-    div[style*="overflowX: 'auto'"] {
+    div[style*="overflow-x: auto"] {
         overflow-x: auto;
         -webkit-overflow-scrolling: touch;
     }
@@ -603,7 +652,7 @@ h1, h2, h3, h4, h5, h6 {
     }
 
     /* Login card */
-    div[style*="maxWidth: '460px'"] {
+    div[style*="max-width: 460px"] {
         max-width: 100% !important;
         margin: 12px !important;
         padding: 20px 16px !important;
@@ -617,7 +666,8 @@ h1, h2, h3, h4, h5, h6 {
     }
 
     /* Message chat layout */
-    div[style*="maxWidth: '80%'"] {
+    div[style*="max-width: 80%"],
+    div[style*="max-width: 85%"] {
         max-width: 92% !important;
     }
 
@@ -694,10 +744,11 @@ h1, h2, h3, h4, h5, h6 {
     }
     .exam-right-pane {
         width: 100% !important;
+        flex: 1 !important;
         display: none !important;
         background: rgba(0,0,0,0.4) !important;
     }
-    
+
     .exam-show-paper .exam-left-pane {
         display: flex !important;
     }
@@ -742,7 +793,7 @@ h1, h2, h3, h4, h5, h6 {
     .nta-grid-overlay.open {
         display: block !important;
     }
-    
+
     .show-on-mobile-block {
         display: block !important;
     }
@@ -753,7 +804,7 @@ h1, h2, h3, h4, h5, h6 {
 
 @media (max-width: 480px) {
     .navbar-inner h1 { font-size: 0.95rem !important; }
-    h1[style*="fontSize: '2.5rem'"] { font-size: 1.2rem !important; }
+    h1[style*="font-size: 2.5rem"] { font-size: 1.2rem !important; }
     .glass-panel { padding: 12px !important; }
     .mobile-drawer-content { width: 260px; }
 }

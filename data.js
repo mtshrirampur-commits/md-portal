@@ -345,7 +345,81 @@ const saveStorage = (key, data) => {
 // Modern Async REST API Service
 const API_BASE = '/api';
 
+const DEFAULT_BATCHES = [
+    "8TH CBSE/STB", "9TH CBSE", "9TH STB", "10TH CBSE", "10TH STB",
+    "11TH JEE/MHTCET", "11TH NEET", "12TH JEE/MHTCET", "12TH NEET"
+];
+
 const api = {
+    async login(username, password) {
+        try {
+            const response = await fetch(`${API_BASE}/auth/login`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username, password })
+            });
+            const data = await response.json().catch(() => ({}));
+            if (response.status >= 400 && response.status < 500) {
+                throw new Error(data.error || 'Invalid username or password. Please verify your credentials.');
+            }
+            if (!response.ok) throw new Error(data.error || 'Server error');
+            return data.user;
+        } catch (error) {
+            if (error.message && !error.message.includes('Failed to fetch') && !error.message.includes('NetworkError') && !error.message.includes('Server error')) {
+                throw error;
+            }
+            console.warn('Backend login unavailable, checking local store:', error);
+            const users = getStorage('apex_users', INITIAL_USERS);
+            const cleanUser = String(username || '').trim().toLowerCase();
+            const user = users.find(u => String(u.username || '').trim().toLowerCase() === cleanUser && u.password === password);
+            if (!user) throw new Error('Invalid username or password. Please verify your credentials.');
+            return user;
+        }
+    },
+    async sendOtp(username) {
+        const response = await fetch(`${API_BASE}/auth/otp/send`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+            throw new Error(data.error || 'Failed to send OTP.');
+        }
+        return data;
+    },
+    async verifyOtp(username, otp) {
+        const response = await fetch(`${API_BASE}/auth/otp/verify`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, otp })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+            throw new Error(data.error || 'OTP verification failed.');
+        }
+        return data.user;
+    },
+    async uploadFile(file) {
+        if (!file) throw new Error('No file selected');
+        const base64 = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => reject(new Error('Failed to read file'));
+            reader.readAsDataURL(file);
+        });
+        const response = await fetch(`${API_BASE}/upload`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ filename: file.name, data: base64 })
+        });
+        const resData = await response.json().catch(() => ({}));
+        if (!response.ok) {
+            throw new Error(resData.error || 'File upload failed');
+        }
+        const ext = file.name.includes('.') ? file.name.split('.').pop().toLowerCase() : '';
+        return { url: resData.url, fileType: ext, fileName: file.name };
+    },
     async getUsers() {
         try {
             const response = await fetch(`${API_BASE}/users`);
@@ -363,15 +437,21 @@ const api = {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(user)
             });
-            if (!response.ok) throw new Error('Network response was not ok');
-            const newUser = await response.json();
+            const data = await response.json().catch(() => ({}));
+            if (response.status >= 400 && response.status < 500) {
+                throw new Error(data.error || 'Invalid user data');
+            }
+            if (!response.ok) throw new Error(data.error || 'Network response was not ok');
             const users = getStorage('apex_users', INITIAL_USERS);
-            saveStorage('apex_users', [...users, newUser]);
-            return newUser;
+            saveStorage('apex_users', [...users, data]);
+            return data;
         } catch (error) {
+            if (error.message && !error.message.includes('Failed to fetch') && !error.message.includes('Network response')) {
+                throw error;
+            }
             console.warn('Failed to save user to backend, saving to local store:', error);
             const users = getStorage('apex_users', INITIAL_USERS);
-            const newUser = { ...user, id: user.id || Date.now() };
+            const newUser = { ...user, id: String(user.id || Date.now()) };
             saveStorage('apex_users', [...users, newUser]);
             return newUser;
         }
@@ -386,12 +466,12 @@ const api = {
             if (!response.ok) throw new Error('Network response was not ok');
             const updatedUser = await response.json();
             const users = getStorage('apex_users', INITIAL_USERS);
-            saveStorage('apex_users', users.map(u => u.id === id ? { ...u, ...updates } : u));
+            saveStorage('apex_users', users.map(u => String(u.id) === String(id) ? { ...u, ...updates } : u));
             return updatedUser;
         } catch (error) {
             console.warn('Failed to update user on backend, updating local store:', error);
             const users = getStorage('apex_users', INITIAL_USERS);
-            saveStorage('apex_users', users.map(u => u.id === id ? { ...u, ...updates } : u));
+            saveStorage('apex_users', users.map(u => String(u.id) === String(id) ? { ...u, ...updates } : u));
             return { id, ...updates };
         }
     },
@@ -401,31 +481,34 @@ const api = {
                 method: 'DELETE'
             });
             if (!response.ok) throw new Error('Network response was not ok');
-            const deleted = await response.json();
+            await response.json();
             const users = getStorage('apex_users', INITIAL_USERS);
-            saveStorage('apex_users', users.filter(u => u.id !== id));
+            saveStorage('apex_users', users.filter(u => String(u.id) !== String(id)));
             return { success: true };
         } catch (error) {
             console.warn('Failed to delete user from backend, deleting from local store:', error);
             const users = getStorage('apex_users', INITIAL_USERS);
-            const filtered = users.filter(u => u.id !== id);
+            const filtered = users.filter(u => String(u.id) !== String(id));
             saveStorage('apex_users', filtered);
             return { id };
         }
     },
     async bulkDeleteUsers(payload) {
-        try {
-            const response = await fetch(`${API_BASE}/users/bulk-delete`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload)
-            });
-            if (!response.ok) throw new Error('Network response was not ok');
-            return await response.json();
-        } catch (error) {
-            console.error('Failed to bulk delete users:', error);
-            throw error;
+        const response = await fetch(`${API_BASE}/users/bulk-delete`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        if (!response.ok) throw new Error('Network response was not ok');
+        const resJson = await response.json();
+        const users = getStorage('apex_users', INITIAL_USERS);
+        if (payload.userIds && Array.isArray(payload.userIds)) {
+            const idSet = new Set(payload.userIds.map(String));
+            saveStorage('apex_users', users.filter(u => !idSet.has(String(u.id))));
+        } else if (payload.batch) {
+            saveStorage('apex_users', users.filter(u => !(u.batch === payload.batch && u.role === 'student')));
         }
+        return resJson;
     },
     async getExams() {
         try {
@@ -446,7 +529,6 @@ const api = {
             });
             if (!response.ok) throw new Error('Network response was not ok');
             const newExam = await response.json();
-            // Sync local storage as fallback
             const exams = getStorage('apex_exams', INITIAL_EXAMS);
             saveStorage('apex_exams', [newExam, ...exams]);
             return newExam;
@@ -466,12 +548,12 @@ const api = {
             if (!response.ok) throw new Error('Network response was not ok');
             const deleted = await response.json();
             const exams = getStorage('apex_exams', INITIAL_EXAMS);
-            saveStorage('apex_exams', exams.filter(e => e.id !== id));
+            saveStorage('apex_exams', exams.filter(e => String(e.id) !== String(id)));
             return deleted;
         } catch (error) {
             console.warn('Failed to delete exam from backend, deleting from local store:', error);
             const exams = getStorage('apex_exams', INITIAL_EXAMS);
-            const filtered = exams.filter(e => e.id !== id);
+            const filtered = exams.filter(e => String(e.id) !== String(id));
             saveStorage('apex_exams', filtered);
             return { id };
         }
@@ -544,12 +626,12 @@ const api = {
             if (!response.ok) throw new Error('Network response was not ok');
             const deleted = await response.json();
             const dpqs = getStorage('apex_dpqs', INITIAL_DPQS);
-            saveStorage('apex_dpqs', dpqs.filter(d => d.id !== id));
+            saveStorage('apex_dpqs', dpqs.filter(d => String(d.id) !== String(id)));
             return deleted;
         } catch (error) {
             console.warn('Failed to delete dpq from backend, deleting from local store:', error);
             const dpqs = getStorage('apex_dpqs', INITIAL_DPQS);
-            const filtered = dpqs.filter(d => d.id !== id);
+            const filtered = dpqs.filter(d => String(d.id) !== String(id));
             saveStorage('apex_dpqs', filtered);
             return { id };
         }
@@ -622,12 +704,12 @@ const api = {
             if (!response.ok) throw new Error('Network response was not ok');
             const deleted = await response.json();
             const pyps = getStorage('apex_pyps', INITIAL_PYPS);
-            saveStorage('apex_pyps', pyps.filter(p => p.id !== id));
+            saveStorage('apex_pyps', pyps.filter(p => String(p.id) !== String(id)));
             return deleted;
         } catch (error) {
             console.warn('Failed to delete pyp from backend, deleting from local store:', error);
             const pyps = getStorage('apex_pyps', INITIAL_PYPS);
-            const filtered = pyps.filter(p => p.id !== id);
+            const filtered = pyps.filter(p => String(p.id) !== String(id));
             saveStorage('apex_pyps', filtered);
             return { id };
         }
@@ -636,13 +718,20 @@ const api = {
         try {
             const response = await fetch(`${API_BASE}/settings`);
             if (!response.ok) throw new Error('Network response was not ok');
-            return await response.json();
+            const data = await response.json();
+            return {
+                instituteName: data?.instituteName || "MAHESH & DHUMAL ACADEMICS",
+                contactNumbers: data?.contactNumbers || "",
+                topAchievers: Array.isArray(data?.topAchievers) ? data.topAchievers : [],
+                batches: Array.isArray(data?.batches) && data.batches.length > 0 ? data.batches : DEFAULT_BATCHES
+            };
         } catch (error) {
             console.warn('Failed to fetch settings:', error);
             return {
                 instituteName: "MAHESH & DHUMAL ACADEMICS",
                 contactNumbers: "9730411900, 9730811900",
-                topAchievers: []
+                topAchievers: [],
+                batches: DEFAULT_BATCHES
             };
         }
     },

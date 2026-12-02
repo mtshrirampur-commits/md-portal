@@ -15,6 +15,40 @@ function Admin({ currentUser, onSettingsChange }) {
     const [adminExamSortKey, setAdminExamSortKey] = React.useState('date'); // 'date' | 'title' | 'marks'
     const [adminExamViewMode, setAdminExamViewMode] = React.useState('table'); // 'table' | 'grid'
 
+    const defaultBatches = [
+        "8TH CBSE/STB", "9TH CBSE", "9TH STB", "10TH CBSE", "10TH STB",
+        "11TH JEE/MHTCET", "11TH NEET", "12TH JEE/MHTCET", "12TH NEET"
+    ];
+
+    const [settings, setSettings] = React.useState({
+        instituteName: "MAHESH & DHUMAL ACADEMICS",
+        contactNumbers: "",
+        topAchievers: [],
+        batches: defaultBatches
+    });
+
+    // Staff/Teacher management states
+    const [newTeacherName, setNewTeacherName] = React.useState('');
+    const [newTeacherUsername, setNewTeacherUsername] = React.useState('');
+    const [newTeacherPassword, setNewTeacherPassword] = React.useState('');
+    const [newTeacherSubject, setNewTeacherSubject] = React.useState('Physics');
+
+    // Student management states
+    const [newStudentName, setNewStudentName] = React.useState('');
+    const [newStudentUsername, setNewStudentUsername] = React.useState('');
+    const [newStudentPassword, setNewStudentPassword] = React.useState('');
+    const [newStudentBatch, setNewStudentBatch] = React.useState(defaultBatches[0]);
+    const [bulkDeleteBatch, setBulkDeleteBatch] = React.useState('');
+    const [studentFilter, setStudentFilter] = React.useState('All');
+    const [resultBatchFilter, setResultBatchFilter] = React.useState('All');
+    const [selectedStudents, setSelectedStudents] = React.useState(new Set());
+    const [passwordModalUser, setPasswordModalUser] = React.useState(null);
+    const [newModalPassword, setNewModalPassword] = React.useState('');
+
+    // Test-Specific Leaderboard states for Admin
+    const [selectedLeaderboardExamId, setSelectedLeaderboardExamId] = React.useState('exam-thermo-shm');
+    const [expandedStudentResultId, setExpandedStudentResultId] = React.useState(null);
+
     React.useEffect(() => {
         async function loadAdminData() {
             try {
@@ -28,13 +62,25 @@ function Admin({ currentUser, onSettingsChange }) {
                     api.getSettings(),
                     api.getMessages()
                 ]);
-                setExams(fetchedExams);
-                setResults(fetchedResults);
-                setUsers(fetchedUsers);
-                setDpqs(fetchedDpqs);
-                setDpqAttempts(fetchedAttempts);
-                setPyps(fetchedPyps);
+                setExams(fetchedExams || []);
+                setResults(fetchedResults || []);
+                setUsers(fetchedUsers || []);
+                setDpqs(fetchedDpqs || []);
+                setDpqAttempts(fetchedAttempts || []);
+                setPyps(fetchedPyps || []);
                 setMessages(fetchedMessages || []);
+                if (fetchedSettings) {
+                    const mergedBatches = Array.isArray(fetchedSettings.batches) && fetchedSettings.batches.length > 0
+                        ? fetchedSettings.batches
+                        : defaultBatches;
+                    setSettings({
+                        instituteName: fetchedSettings.instituteName || "MAHESH & DHUMAL ACADEMICS",
+                        contactNumbers: fetchedSettings.contactNumbers || "",
+                        topAchievers: Array.isArray(fetchedSettings.topAchievers) ? fetchedSettings.topAchievers : [],
+                        batches: mergedBatches
+                    });
+                    setNewStudentBatch(prev => prev || mergedBatches[0]);
+                }
             } catch (err) {
                 console.error('Failed to load admin data:', err);
             }
@@ -42,40 +88,12 @@ function Admin({ currentUser, onSettingsChange }) {
         loadAdminData();
     }, []);
 
-    // Staff/Teacher management states
-    const [newTeacherName, setNewTeacherName] = React.useState('');
-    const [newTeacherUsername, setNewTeacherUsername] = React.useState('');
-    const [newTeacherPassword, setNewTeacherPassword] = React.useState('');
-    const [newTeacherSubject, setNewTeacherSubject] = React.useState('Physics');
-
-    // Student management states
-    const [newStudentName, setNewStudentName] = React.useState('');
-    const [newStudentUsername, setNewStudentUsername] = React.useState('');
-    const [newStudentPassword, setNewStudentPassword] = React.useState('');
-    const [newStudentBatch, setNewStudentBatch] = React.useState(settings?.batches?.[0] || '');
-    const [studentFilter, setStudentFilter] = React.useState('All');
-    const [resultBatchFilter, setResultBatchFilter] = React.useState('All');
-    const [selectedStudents, setSelectedStudents] = React.useState(new Set());
-    
-    // Test-Specific Leaderboard states for Admin
-    const [selectedLeaderboardExamId, setSelectedLeaderboardExamId] = React.useState('exam-thermo-shm');
-    const [expandedStudentResultId, setExpandedStudentResultId] = React.useState(null);
-    
-    const [settings, setSettings] = React.useState({
-        instituteName: "MAHESH & DHUMAL ACADEMICS",
-        contactNumbers: "",
-        topAchievers: []
-    });
-
     React.useEffect(() => {
-        async function loadSettings() {
-            try {
-                const s = await api.getSettings();
-                setSettings(s);
-            } catch (err) {}
+        const examsWithResults = exams.filter(e => results.some(r => String(r.examId) === String(e.id)));
+        if (examsWithResults.length > 0 && !examsWithResults.some(e => String(e.id) === String(selectedLeaderboardExamId))) {
+            setSelectedLeaderboardExamId(examsWithResults[0].id);
         }
-        loadSettings();
-    }, []);
+    }, [exams, results, selectedLeaderboardExamId]);
 
     const handleSaveSettings = async (e) => {
         e.preventDefault();
@@ -183,16 +201,24 @@ function Admin({ currentUser, onSettingsChange }) {
         }
     };
 
-    const handleEditUserPassword = async (userId, userName) => {
-        const newPassword = window.prompt(`Enter new password for ${userName}:`);
-        if (newPassword && newPassword.trim() !== '') {
-            try {
-                await api.updateUser(userId, { password: newPassword.trim() });
-                setUsers(prev => prev.map(u => u.id === userId ? { ...u, password: newPassword.trim() } : u));
-                alert(`Password updated successfully for ${userName}`);
-            } catch (err) {
-                alert('Failed to update password.');
-            }
+    const handleEditUserPassword = (userId, userName) => {
+        setPasswordModalUser({ id: userId, name: userName });
+        setNewModalPassword('');
+    };
+
+    const handleSaveModalPassword = async (e) => {
+        e.preventDefault();
+        if (!passwordModalUser || !newModalPassword.trim()) return;
+        try {
+            const updatedPw = newModalPassword.trim();
+            await api.updateUser(passwordModalUser.id, { password: updatedPw });
+            setUsers(prev => prev.map(u => String(u.id) === String(passwordModalUser.id) ? { ...u, password: updatedPw } : u));
+            setSuccessMessage(`Password updated successfully for ${passwordModalUser.name}.`);
+            setTimeout(() => setSuccessMessage(''), 4000);
+            setPasswordModalUser(null);
+            setNewModalPassword('');
+        } catch (err) {
+            alert('Failed to update password.');
         }
     };
 
@@ -207,19 +233,17 @@ function Admin({ currentUser, onSettingsChange }) {
 
     const handleBulkDeleteStudents = async () => {
         if (selectedStudents.size === 0) return;
-        if (window.confirm(`Are you sure you want to permanently delete ${selectedStudents.size} selected student(s)?`)) {
+        const count = selectedStudents.size;
+        if (window.confirm(`Are you sure you want to permanently delete ${count} selected student(s)?`)) {
             try {
-                let deletedCount = 0;
-                for (let id of selectedStudents) {
-                    await api.deleteUser(id);
-                    deletedCount++;
-                }
+                await api.bulkDeleteUsers({ userIds: Array.from(selectedStudents) });
                 const freshUsers = await api.getUsers();
                 setUsers(freshUsers);
                 setSelectedStudents(new Set());
-                alert(`Successfully deleted ${deletedCount} student(s).`);
+                setSuccessMessage(`Successfully deleted ${count} student(s).`);
+                setTimeout(() => setSuccessMessage(''), 4000);
             } catch (err) {
-                alert('Failed to delete some users from backend. Please refresh and check.');
+                alert('Failed to delete selected users from backend. Please refresh and check.');
             }
         }
     };
@@ -229,7 +253,7 @@ function Admin({ currentUser, onSettingsChange }) {
     const [newDpqSubject, setNewDpqSubject] = React.useState('Physics');
     const [newDpqOptions, setNewDpqOptions] = React.useState(['', '', '', '']);
     const [newDpqCorrect, setNewDpqCorrect] = React.useState(0);
-    const [newDpqBatch, setNewDpqBatch] = React.useState(settings?.batches?.[0] || '');
+    const [newDpqBatch, setNewDpqBatch] = React.useState('All Batches');
     const [newDpqSolution, setNewDpqSolution] = React.useState('');
 
     const handleNewDpqOptionChange = (idx, val) => {
@@ -289,12 +313,15 @@ function Admin({ currentUser, onSettingsChange }) {
     // New exam form state
     const [newExamTitle, setNewExamTitle] = React.useState('');
     const [newExamSubject, setNewExamSubject] = React.useState('Physics');
+    const [newExamBatches, setNewExamBatches] = React.useState(['All Batches']);
+    const [newExamScheduledDateStr, setNewExamScheduledDateStr] = React.useState('');
+    const [newExamScheduledTimeStr, setNewExamScheduledTimeStr] = React.useState('');
     const [newExamDuration, setNewExamDuration] = React.useState(15);
     const [newExamTotalMarks, setNewExamTotalMarks] = React.useState(30);
     const [newExamPassingMarks, setNewExamPassingMarks] = React.useState(15);
     const [newExamDesc, setNewExamDesc] = React.useState('');
     const [questions, setQuestions] = React.useState([
-        { questionText: '', options: ['', '', '', ''], correctOption: 0, marks: 10, solutionExplanation: '' }
+        { questionText: '', options: ['', '', '', ''], correctOption: 0, marks: 10, solutionExplanation: '', topic: '' }
     ]);
 
     // File upload states for Admin Exam creation
@@ -318,34 +345,23 @@ function Admin({ currentUser, onSettingsChange }) {
         const setUploading = target === 'exam' ? setIsAdminExamUploading : setIsAdminDpqUploading;
         setUploading(true);
         try {
-            const reader = new FileReader();
-            reader.readAsDataURL(file);
-            reader.onload = async () => {
-                const base64 = reader.result;
-                const response = await fetch('/api/upload', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ filename: file.name, data: base64 })
-                });
-                const resData = await response.json();
-                const ext = file.name.split('.').pop().toLowerCase();
-                if (target === 'exam') {
-                    setAdminExamFileUrl(resData.url);
-                    setAdminExamFileType(ext);
-                } else if (target === 'dpqAns') {
-                    setAdminDpqAnsFileUrl(resData.url);
-                    setAdminDpqAnsFileType(ext);
-                } else {
-                    setAdminDpqFileUrl(resData.url);
-                    setAdminDpqFileType(ext);
-                }
-                setUploading(false);
-                setSuccessMessage('File uploaded successfully!');
-                setTimeout(() => setSuccessMessage(''), 3000);
-            };
+            const uploaded = await api.uploadFile(file);
+            if (target === 'exam') {
+                setAdminExamFileUrl(uploaded.url);
+                setAdminExamFileType(uploaded.fileType);
+            } else if (target === 'dpqAns') {
+                setAdminDpqAnsFileUrl(uploaded.url);
+                setAdminDpqAnsFileType(uploaded.fileType);
+            } else {
+                setAdminDpqFileUrl(uploaded.url);
+                setAdminDpqFileType(uploaded.fileType);
+            }
+            setSuccessMessage('File uploaded successfully!');
+            setTimeout(() => setSuccessMessage(''), 3000);
         } catch (err) {
             console.error(err);
-            alert('Failed to upload file');
+            alert(err.message || 'Failed to upload file');
+        } finally {
             setUploading(false);
         }
     };
@@ -359,6 +375,7 @@ function Admin({ currentUser, onSettingsChange }) {
                 options: ['A', 'B', 'C', 'D'],
                 correctOption: 0,
                 marks: Math.floor(newExamTotalMarks / num) || 1,
+                topic: 'General',
                 solutionExplanation: 'Refer to the uploaded answer key or paper for details.'
             });
         }
@@ -381,26 +398,15 @@ function Admin({ currentUser, onSettingsChange }) {
         if (!file) return;
         setIsPypUploading(true);
         try {
-            const reader = new FileReader();
-            reader.readAsDataURL(file);
-            reader.onload = async () => {
-                const base64 = reader.result;
-                const response = await fetch('/api/upload', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ filename: file.name, data: base64 })
-                });
-                const resData = await response.json();
-                const ext = file.name.split('.').pop().toLowerCase();
-                setNewPypFileUrl(resData.url);
-                setNewPypFileType(ext);
-                setIsPypUploading(false);
-                setSuccessMessage('PYQ File uploaded successfully!');
-                setTimeout(() => setSuccessMessage(''), 3000);
-            };
+            const uploaded = await api.uploadFile(file);
+            setNewPypFileUrl(uploaded.url);
+            setNewPypFileType(uploaded.fileType);
+            setSuccessMessage('PYQ File uploaded successfully!');
+            setTimeout(() => setSuccessMessage(''), 3000);
         } catch (err) {
             console.error(err);
-            alert('Failed to upload PYQ file');
+            alert(err.message || 'Failed to upload PYQ file');
+        } finally {
             setIsPypUploading(false);
         }
     };
@@ -410,26 +416,15 @@ function Admin({ currentUser, onSettingsChange }) {
         if (!file) return;
         setIsPypUploading(true);
         try {
-            const reader = new FileReader();
-            reader.readAsDataURL(file);
-            reader.onload = async () => {
-                const base64 = reader.result;
-                const response = await fetch('/api/upload', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ filename: file.name, data: base64 })
-                });
-                const resData = await response.json();
-                const ext = file.name.split('.').pop().toLowerCase();
-                setNewPypAnsFileUrl(resData.url);
-                setNewPypAnsFileType(ext);
-                setIsPypUploading(false);
-                setSuccessMessage('Answer Key uploaded successfully!');
-                setTimeout(() => setSuccessMessage(''), 3000);
-            };
+            const uploaded = await api.uploadFile(file);
+            setNewPypAnsFileUrl(uploaded.url);
+            setNewPypAnsFileType(uploaded.fileType);
+            setSuccessMessage('Answer Key uploaded successfully!');
+            setTimeout(() => setSuccessMessage(''), 3000);
         } catch (err) {
             console.error(err);
-            alert('Failed to upload Answer Key file');
+            alert(err.message || 'Failed to upload Answer Key file');
+        } finally {
             setIsPypUploading(false);
         }
     };
@@ -516,6 +511,20 @@ function Admin({ currentUser, onSettingsChange }) {
     const handleCreateExamSubmit = async (e) => {
         e.preventDefault();
 
+        const cleanBatches = newExamBatches.filter(Boolean);
+        if (cleanBatches.length === 0) {
+            alert('Please select at least one target batch (or All Batches).');
+            return;
+        }
+        if (adminExamCreationMode === 'upload' && !adminExamFileUrl) {
+            alert('Please upload a question paper file first.');
+            return;
+        }
+        if (Number(newExamPassingMarks) > Number(newExamTotalMarks)) {
+            alert('Passing marks cannot exceed Total Marks.');
+            return;
+        }
+
         // Validate
         for (let i = 0; i < questions.length; i++) {
             const q = questions[i];
@@ -533,19 +542,21 @@ function Admin({ currentUser, onSettingsChange }) {
             id: 'exam-' + Date.now(),
             title: newExamTitle.trim(),
             subject: newExamSubject,
+            assignedBatches: cleanBatches,
             durationMinutes: Number(newExamDuration),
             totalMarks: Number(newExamTotalMarks),
             passingMarks: Number(newExamPassingMarks),
             description: newExamDesc.trim() || 'Coaching examination evaluation test.',
             fileUrl: adminExamFileUrl,
             fileType: adminExamFileType,
+            scheduledDate: newExamScheduledDateStr ? new Date(`${newExamScheduledDateStr}T${newExamScheduledTimeStr || '00:00'}`).toISOString() : '',
             questions: questions.map((q, i) => ({
                 id: 'q_' + i + '_' + Date.now(),
                 questionText: q.questionText.trim(),
                 options: q.options.map(o => o.trim()),
                 correctOption: Number(q.correctOption),
                 marks: Number(q.marks),
-                solutionExplanation: q.solutionExplanation.trim() || 'No explanation provided.',
+                solutionExplanation: (q.solutionExplanation || '').trim() || 'No explanation provided.',
                 topic: (q.topic || 'General').trim()
             }))
         };
@@ -553,10 +564,13 @@ function Admin({ currentUser, onSettingsChange }) {
         try {
             const savedExam = await api.createExam(newExam);
             setExams(prev => [savedExam, ...prev]);
-            setSuccessMessage('Successfully created new test! It is now live for all enrolled students.');
+            setSuccessMessage('Successfully created new test! It is now live for selected batches.');
 
             setNewExamTitle('');
             setNewExamDesc('');
+            setNewExamBatches(['All Batches']);
+            setNewExamScheduledDateStr('');
+            setNewExamScheduledTimeStr('');
             setAdminExamCreationMode('manual');
             setAdminExamFileUrl('');
             setAdminExamFileType('');
@@ -631,7 +645,7 @@ function Admin({ currentUser, onSettingsChange }) {
 
     const filteredResults = results.filter(r => {
         if (resultBatchFilter === 'All') return true;
-        const student = users.find(u => u.id === r.studentId);
+        const student = users.find(u => String(u.id) === String(r.studentId));
         return student && student.batch === resultBatchFilter;
     });
 
@@ -966,7 +980,7 @@ function Admin({ currentUser, onSettingsChange }) {
                                     } else if (adminExamSortKey === 'marks') {
                                         return b.totalMarks - a.totalMarks;
                                     } else if (adminExamSortKey === 'questions') {
-                                        return b.questions.length - a.questions.length;
+                                        return (b.questions?.length || 0) - (a.questions?.length || 0);
                                     } else {
                                         return b.id.localeCompare(a.id);
                                     }
@@ -1056,7 +1070,7 @@ function Admin({ currentUser, onSettingsChange }) {
                                                                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
                                                                     <span className="badge" style={{ background: 'rgba(255,255,255,0.1)', color: 'white' }}>{exam.subject}</span>
                                                                     <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                                                                        <i className="fas fa-question-circle"></i> {exam.questions.length} questions
+                                                                        <i className="fas fa-question-circle"></i> {(exam.questions || []).length} questions
                                                                     </span>
                                                                 </div>
                                                                 <h3 style={{ fontSize: '1.35rem', color: 'white', marginBottom: '12px' }}>{exam.title}</h3>
@@ -1210,6 +1224,47 @@ function Admin({ currentUser, onSettingsChange }) {
                                         value={newExamDuration}
                                         onChange={e => setNewExamDuration(e.target.value)}
                                         required
+                                    />
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="input-label">Assigned Batches</label>
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', background: 'rgba(0,0,0,0.2)', padding: '12px', borderRadius: '12px', border: '1px solid var(--border-glass)' }}>
+                                    {['All Batches', ...(settings?.batches || [])].map(b => (
+                                        <label key={b} style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'white', cursor: 'pointer' }}>
+                                            <input
+                                                type="checkbox"
+                                                checked={newExamBatches.includes(b)}
+                                                onChange={e => {
+                                                    if (e.target.checked) setNewExamBatches(prev => [...prev, b]);
+                                                    else setNewExamBatches(prev => prev.filter(x => x !== b));
+                                                }}
+                                                style={{ cursor: 'pointer' }}
+                                            />
+                                            {b}
+                                        </label>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }}>
+                                <div>
+                                    <label className="input-label">Scheduled Date (Optional)</label>
+                                    <input
+                                        type="date"
+                                        className="input-premium"
+                                        value={newExamScheduledDateStr}
+                                        onChange={e => setNewExamScheduledDateStr(e.target.value)}
+                                    />
+                                </div>
+                                <div>
+                                    <label className="input-label">Scheduled Time (Optional)</label>
+                                    <input
+                                        type="time"
+                                        className="input-premium"
+                                        value={newExamScheduledTimeStr}
+                                        onChange={e => setNewExamScheduledTimeStr(e.target.value)}
                                     />
                                 </div>
                             </div>
@@ -1544,7 +1599,7 @@ function Admin({ currentUser, onSettingsChange }) {
                                         <h3 style={{ fontSize: '1.3rem', color: 'white', display: 'flex', alignItems: 'center', gap: '10px', margin: 0 }}>
                                             <i className="fas fa-trophy text-gradient"></i> Mock Evaluation Leaderboard
                                         </h3>
-                                        <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', marginTop: '4px', margin: 0 }}>
+                                        <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', margin: '4px 0 0 0' }}>
                                             View the 1st, 2nd, and 3rd podium finishers for a specific test.
                                         </p>
                                     </div>
@@ -1784,10 +1839,10 @@ function Admin({ currentUser, onSettingsChange }) {
                                                 const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
                                                 let successCount = 0, failCount = 0;
                                                 for (const row of rows) {
-                                                    const name = row['Name'] || row['name'];
-                                                    const username = row['Username'] || row['username'];
-                                                    const password = row['Password'] || row['password'];
-                                                    const batch = row['Batch'] || row['batch'] || 'Class 10';
+                                                    const name = String(row['Name'] || row['name'] || '').trim();
+                                                    const username = String(row['Username'] || row['username'] || '').trim().toLowerCase();
+                                                    const password = String(row['Password'] || row['password'] || '').trim();
+                                                    const batch = String(row['Batch'] || row['batch'] || (settings?.batches?.[0] || 'Class 10')).trim();
                                                     if (!name || !username || !password) { failCount++; continue; }
                                                     try {
                                                         await api.createUser({ name, username, password, batch, role: 'student' });
@@ -1796,7 +1851,8 @@ function Admin({ currentUser, onSettingsChange }) {
                                                 }
                                                 const freshUsers = await api.getUsers();
                                                 setUsers(freshUsers);
-                                                alert(`✅ Bulk Upload Done!\n${successCount} students created successfully.\n${failCount} rows skipped (missing fields).`);
+                                                setSuccessMessage(`Bulk Upload complete: ${successCount} created, ${failCount} skipped (missing fields or duplicate username).`);
+                                                setTimeout(() => setSuccessMessage(''), 6000);
                                                 e.target.value = '';
                                             } catch (err) {
                                                 alert('Failed to read Excel file. Make sure it has columns: Name, Username, Password, Batch');
@@ -1822,33 +1878,33 @@ function Admin({ currentUser, onSettingsChange }) {
                                 </p>
                                 <div style={{ display: 'flex', gap: '16px', alignItems: 'center', flexWrap: 'wrap' }}>
                                     <select 
-                                        id="bulkDeleteBatch"
+                                        value={bulkDeleteBatch}
+                                        onChange={e => setBulkDeleteBatch(e.target.value)}
                                         className="input-premium" 
-                                        style={{ width: '250px' }}
+                                        style={{ width: '250px', background: '#111827' }}
                                     >
                                         <option value="">Select a batch...</option>
-                                        {settings.batches.map(b => (
+                                        {(settings.batches || []).map(b => (
                                             <option key={b} value={b}>{b}</option>
                                         ))}
                                     </select>
                                     <button 
+                                        type="button"
                                         className="btn-primary" 
                                         style={{ padding: '12px 24px', background: 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)', boxShadow: '0 0 20px rgba(239,68,68,0.3)' }}
                                         onClick={async () => {
-                                            const batchSelect = document.getElementById('bulkDeleteBatch');
-                                            const batch = batchSelect.value;
+                                            const batch = bulkDeleteBatch;
                                             if (!batch) return alert('Please select a batch first.');
-                                            
                                             const batchStudents = users.filter(u => u.role === 'student' && u.batch === batch);
                                             if (batchStudents.length === 0) return alert(`No students found in batch: ${batch}`);
-                                            
                                             if (window.confirm(`Are you SURE you want to delete all ${batchStudents.length} students in ${batch}? This cannot be undone.`)) {
                                                 try {
                                                     await api.bulkDeleteUsers({ batch });
                                                     const freshUsers = await api.getUsers();
                                                     setUsers(freshUsers);
-                                                    alert(`Successfully deleted ${batchStudents.length} students.`);
-                                                    batchSelect.value = '';
+                                                    setSuccessMessage(`Successfully deleted ${batchStudents.length} students from ${batch}.`);
+                                                    setTimeout(() => setSuccessMessage(''), 5000);
+                                                    setBulkDeleteBatch('');
                                                 } catch (err) {
                                                     alert('Failed to delete students.');
                                                 }
@@ -1942,7 +1998,7 @@ function Admin({ currentUser, onSettingsChange }) {
 
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                                     {(() => {
-                                        const filteredList = users.filter(u => u.role === 'student' && (studentFilter === 'All' || (u.batch && u.batch.includes(studentFilter))));
+                                        const filteredList = users.filter(u => u.role === 'student' && (studentFilter === 'All' || u.batch === studentFilter));
                                         if (filteredList.length === 0) {
                                             return (
                                                 <div style={{ color: 'var(--text-muted)', textAlign: 'center', padding: '24px' }}>
@@ -2106,11 +2162,12 @@ function Admin({ currentUser, onSettingsChange }) {
                                         </div>
                                     ) : (
                                         users.filter(u => u.role === 'teacher').map(t => {
-                                            const teacherExams = exams.filter(e => e.subject.toLowerCase() === t.subject.toLowerCase()).length;
-                                            const teacherDpqs = dpqs.filter(d => d.subject.toLowerCase() === t.subject.toLowerCase()).length;
+                                            const tSub = (t.subject || '').toLowerCase();
+                                            const teacherExams = exams.filter(e => (e.subject || '').toLowerCase() === tSub).length;
+                                            const teacherDpqs = dpqs.filter(d => (d.subject || '').toLowerCase() === tSub).length;
                                             const teacherResults = results.filter(r => {
-                                                const exam = exams.find(e => e.id === r.examId);
-                                                return exam && exam.subject.toLowerCase() === t.subject.toLowerCase();
+                                                const exam = exams.find(e => String(e.id) === String(r.examId));
+                                                return exam && (exam.subject || '').toLowerCase() === tSub;
                                             });
                                             const avgScore = teacherResults.length > 0 
                                                 ? (teacherResults.reduce((acc, r) => acc + r.percentage, 0) / teacherResults.length).toFixed(1) 
@@ -2181,7 +2238,7 @@ function Admin({ currentUser, onSettingsChange }) {
                                                         {teacherExams > 0 || teacherDpqs > 0 ? (
                                                             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '200px', overflowY: 'auto', paddingRight: '8px' }}>
                                                                 {/* Exams uploaded */}
-                                                                {exams.filter(e => e.subject.toLowerCase() === t.subject.toLowerCase()).map(e => {
+                                                                {exams.filter(e => (e.subject || '').toLowerCase() === tSub).map(e => {
                                                                     let uploadDate = 'Unknown Date';
                                                                     if (e.id && e.id.startsWith('exam-')) {
                                                                         const ts = parseInt(e.id.split('-')[1]);
@@ -2206,7 +2263,7 @@ function Admin({ currentUser, onSettingsChange }) {
                                                                 })}
                                                                 
                                                                 {/* DPQs uploaded */}
-                                                                {dpqs.filter(d => d.subject.toLowerCase() === t.subject.toLowerCase()).map(d => {
+                                                                {dpqs.filter(d => (d.subject || '').toLowerCase() === tSub).map(d => {
                                                                     let uploadDate = d.date || 'Unknown Date';
                                                                     if (d.id && d.id.startsWith('dpq-')) {
                                                                         const ts = parseInt(d.id.split('-')[1]);
@@ -2524,9 +2581,10 @@ function Admin({ currentUser, onSettingsChange }) {
                                                     style={{ padding: '10px' }}
                                                     value={achiever.name}
                                                     onChange={e => {
-                                                        const copy = [...settings.topAchievers];
-                                                        copy[idx].name = e.target.value;
-                                                        setSettings({...settings, topAchievers: copy});
+                                                        setSettings({
+                                                            ...settings,
+                                                            topAchievers: settings.topAchievers.map((item, i) => i === idx ? { ...item, name: e.target.value } : item)
+                                                        });
                                                     }}
                                                     placeholder="Student Name"
                                                 />
@@ -2539,9 +2597,10 @@ function Admin({ currentUser, onSettingsChange }) {
                                                     style={{ padding: '10px' }}
                                                     value={achiever.rank}
                                                     onChange={e => {
-                                                        const copy = [...settings.topAchievers];
-                                                        copy[idx].rank = e.target.value;
-                                                        setSettings({...settings, topAchievers: copy});
+                                                        setSettings({
+                                                            ...settings,
+                                                            topAchievers: settings.topAchievers.map((item, i) => i === idx ? { ...item, rank: e.target.value } : item)
+                                                        });
                                                     }}
                                                     placeholder="e.g. AIR 150 - JEE Advanced"
                                                 />
@@ -2554,9 +2613,10 @@ function Admin({ currentUser, onSettingsChange }) {
                                                     style={{ padding: '10px' }}
                                                     value={achiever.description}
                                                     onChange={e => {
-                                                        const copy = [...settings.topAchievers];
-                                                        copy[idx].description = e.target.value;
-                                                        setSettings({...settings, topAchievers: copy});
+                                                        setSettings({
+                                                            ...settings,
+                                                            topAchievers: settings.topAchievers.map((item, i) => i === idx ? { ...item, description: e.target.value } : item)
+                                                        });
                                                     }}
                                                     placeholder="Short quote or achievement detail"
                                                 />
@@ -2570,26 +2630,18 @@ function Admin({ currentUser, onSettingsChange }) {
                                                             type="file" 
                                                             accept="image/*" 
                                                             style={{ display: 'none' }} 
-                                                            onChange={(e) => {
+                                                            onChange={async (e) => {
                                                                 const file = e.target.files[0];
                                                                 if (!file) return;
-                                                                const reader = new FileReader();
-                                                                reader.readAsDataURL(file);
-                                                                reader.onload = async () => {
-                                                                    try {
-                                                                        const response = await fetch('/api/upload', {
-                                                                            method: 'POST',
-                                                                            headers: { 'Content-Type': 'application/json' },
-                                                                            body: JSON.stringify({ filename: file.name, data: reader.result })
-                                                                        });
-                                                                        const resData = await response.json();
-                                                                        const copy = [...settings.topAchievers];
-                                                                        copy[idx].imageUrl = resData.url;
-                                                                        setSettings({...settings, topAchievers: copy});
-                                                                    } catch (err) {
-                                                                        alert('Failed to upload image.');
-                                                                    }
-                                                                };
+                                                                try {
+                                                                    const uploaded = await api.uploadFile(file);
+                                                                    setSettings({
+                                                                        ...settings,
+                                                                        topAchievers: settings.topAchievers.map((item, i) => i === idx ? { ...item, imageUrl: uploaded.url } : item)
+                                                                    });
+                                                                } catch (err) {
+                                                                    alert(err.message || 'Failed to upload image.');
+                                                                }
                                                             }} 
                                                         />
                                                     </label>
@@ -2627,7 +2679,7 @@ function Admin({ currentUser, onSettingsChange }) {
                                     {messages.map(msg => (
                                         <div key={msg.id} style={{ padding: '16px', background: 'rgba(255,255,255,0.05)', borderRadius: '12px', borderLeft: '4px solid #3b82f6' }}>
                                             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                                                <span style={{ color: '#60a5fa', fontWeight: 'bold' }}>{msg.senderName} ({msg.senderRole}) <i className="fas fa-arrow-right mx-2"></i> {msg.receiverName} ({msg.receiverRole})</span>
+                                                <span style={{ color: '#60a5fa', fontWeight: 'bold' }}>{msg.senderName} ({msg.senderRole}) <i className="fas fa-arrow-right" style={{ margin: '0 8px' }}></i> {msg.receiverName} ({msg.receiverRole})</span>
                                                 <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>{new Date(msg.createdAt).toLocaleString()}</span>
                                             </div>
                                             <p style={{ color: 'white', margin: '0 0 12px 0' }}>{msg.text}</p>
@@ -2662,8 +2714,9 @@ function Admin({ currentUser, onSettingsChange }) {
                             ) : (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
                                     {users.filter(u => u.role === 'teacher').map(t => {
-                                        const teacherExams = exams.filter(e => e.subject.toLowerCase() === t.subject.toLowerCase());
-                                        const teacherDpqs = dpqs.filter(d => d.subject.toLowerCase() === t.subject.toLowerCase());
+                                        const tSub = (t.subject || '').toLowerCase();
+                                        const teacherExams = exams.filter(e => (e.subject || '').toLowerCase() === tSub);
+                                        const teacherDpqs = dpqs.filter(d => (d.subject || '').toLowerCase() === tSub);
 
                                         if (teacherExams.length === 0 && teacherDpqs.length === 0) {
                                             return null;
@@ -2740,6 +2793,39 @@ function Admin({ currentUser, onSettingsChange }) {
                     </div>
                 )}
             </div>
+
+            {/* Change Password Modal */}
+            {passwordModalUser && (
+                <div className="modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) setPasswordModalUser(null); }}>
+                    <div className="modal-content animate-fade-in" style={{ maxWidth: '420px', padding: '32px' }}>
+                        <h3 style={{ color: 'white', marginBottom: '8px' }}>
+                            <i className="fas fa-key text-gradient" style={{ marginRight: '8px' }}></i> Update Password
+                        </h3>
+                        <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: '20px' }}>
+                            Enter a new password for <strong style={{ color: 'white' }}>{passwordModalUser.name}</strong>.
+                        </p>
+                        <form onSubmit={handleSaveModalPassword} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                            <input
+                                type="password"
+                                className="input-premium"
+                                placeholder="Enter new password..."
+                                value={newModalPassword}
+                                onChange={e => setNewModalPassword(e.target.value)}
+                                autoFocus
+                                required
+                            />
+                            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
+                                <button type="button" onClick={() => setPasswordModalUser(null)} className="btn-secondary" style={{ padding: '10px 20px' }}>
+                                    Cancel
+                                </button>
+                                <button type="submit" className="btn-primary" style={{ padding: '10px 20px' }}>
+                                    Save Password
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
 
             {/* Mobile Bottom Navigation Bar - Visible only on Mobile */}
             <div className="mobile-bottom-nav">

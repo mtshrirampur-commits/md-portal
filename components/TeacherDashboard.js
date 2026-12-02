@@ -52,29 +52,36 @@ function TeacherDashboard({ currentUser }) {
     const [expandedStudentResultId, setExpandedStudentResultId] = React.useState(null);
 
     // Unread message count for teacher
-    const unreadCount = messages.filter(m => m.receiverId == currentUser.id && m.read === false).length;
+    const unreadCount = messages.filter(m => String(m.receiverId) === String(currentUser.id) && m.read === false).length;
 
     const handleOpenDoubts = async () => {
         setActiveTab('doubts');
-        const unread = messages.filter(m => m.receiverId == currentUser.id && m.read === false);
+        const unread = messages.filter(m => String(m.receiverId) === String(currentUser.id) && m.read === false);
         for (const msg of unread) {
             await api.markMessageRead(msg.id);
         }
-        setMessages(prev => prev.map(m => m.receiverId == currentUser.id ? { ...m, read: true } : m));
+        setMessages(prev => prev.map(m => String(m.receiverId) === String(currentUser.id) ? { ...m, read: true } : m));
     };
 
     // Filtered data for teacher's subject
-    const subject = currentUser.subject; // e.g. 'Physics', 'Chemistry', 'Mathematics', 'Biology'
-    const subjectExams = exams.filter(e => e.subject.toLowerCase() === subject.toLowerCase());
-    const subjectDpqs = dpqs.filter(d => d.subject.toLowerCase() === subject.toLowerCase());
+    const subject = currentUser.subject || ''; // e.g. 'Physics', 'Chemistry', 'Mathematics', 'Biology'
+    const subjectExams = exams.filter(e => (e.subject || '').toLowerCase() === subject.toLowerCase());
+    const subjectDpqs = dpqs.filter(d => (d.subject || '').toLowerCase() === subject.toLowerCase());
     const subjectResults = results.filter(r => {
-        const exam = exams.find(e => e.id === r.examId);
-        return exam && exam.subject.toLowerCase() === subject.toLowerCase();
+        const exam = exams.find(e => String(e.id) === String(r.examId));
+        return exam && (exam.subject || '').toLowerCase() === subject.toLowerCase();
     }).filter(r => {
         if (resultBatchFilter === 'All') return true;
-        const student = users.find(u => u.id === r.studentId);
+        const student = users.find(u => String(u.id) === String(r.studentId));
         return student && student.batch === resultBatchFilter;
     });
+
+    React.useEffect(() => {
+        const examsWithResults = subjectExams.filter(e => results.some(r => String(r.examId) === String(e.id)));
+        if (examsWithResults.length > 0 && !examsWithResults.some(e => String(e.id) === String(selectedGradeExamId))) {
+            setSelectedGradeExamId(examsWithResults[0].id);
+        }
+    }, [exams, results, subject, selectedGradeExamId]);
 
     // Subject metrics
     const totalSubjectAttempts = subjectResults.length;
@@ -144,7 +151,7 @@ function TeacherDashboard({ currentUser }) {
     const [newDpqText, setNewDpqText] = React.useState('');
     const [newDpqOptions, setNewDpqOptions] = React.useState(['', '', '', '']);
     const [newDpqCorrect, setNewDpqCorrect] = React.useState(0);
-    const [newDpqBatches, setNewDpqBatches] = React.useState([settings?.batches?.[0] || '']);
+    const [newDpqBatches, setNewDpqBatches] = React.useState([]);
     const [newDpqSolution, setNewDpqSolution] = React.useState('');
     const [dpqUploadNumQuestions, setDpqUploadNumQuestions] = React.useState(10);
     const [dpqQuestions, setDpqQuestions] = React.useState([]);
@@ -161,26 +168,15 @@ function TeacherDashboard({ currentUser }) {
         if (!file) return;
         setIsDpqUploading(true);
         try {
-            const reader = new FileReader();
-            reader.readAsDataURL(file);
-            reader.onload = async () => {
-                const base64 = reader.result;
-                const response = await fetch('/api/upload', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ filename: file.name, data: base64 })
-                });
-                const resData = await response.json();
-                setDpqFileUrl(resData.url);
-                const ext = file.name.split('.').pop().toLowerCase();
-                setDpqFileType(ext);
-                setIsDpqUploading(false);
-                setSuccessMessage('DPP file uploaded successfully!');
-                setTimeout(() => setSuccessMessage(''), 3000);
-            };
+            const uploaded = await api.uploadFile(file);
+            setDpqFileUrl(uploaded.url);
+            setDpqFileType(uploaded.fileType);
+            setSuccessMessage('DPP file uploaded successfully!');
+            setTimeout(() => setSuccessMessage(''), 3000);
         } catch (err) {
             console.error(err);
-            alert('Failed to upload file');
+            alert(err.message || 'Failed to upload file');
+        } finally {
             setIsDpqUploading(false);
         }
     };
@@ -190,26 +186,15 @@ function TeacherDashboard({ currentUser }) {
         if (!file) return;
         setIsDpqUploading(true);
         try {
-            const reader = new FileReader();
-            reader.readAsDataURL(file);
-            reader.onload = async () => {
-                const base64 = reader.result;
-                const response = await fetch('/api/upload', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ filename: file.name, data: base64 })
-                });
-                const resData = await response.json();
-                setDpqAnsFileUrl(resData.url);
-                const ext = file.name.split('.').pop().toLowerCase();
-                setDpqAnsFileType(ext);
-                setIsDpqUploading(false);
-                setSuccessMessage('DPP Answer Key uploaded successfully!');
-                setTimeout(() => setSuccessMessage(''), 3000);
-            };
+            const uploaded = await api.uploadFile(file);
+            setDpqAnsFileUrl(uploaded.url);
+            setDpqAnsFileType(uploaded.fileType);
+            setSuccessMessage('DPP Answer Key uploaded successfully!');
+            setTimeout(() => setSuccessMessage(''), 3000);
         } catch (err) {
             console.error(err);
-            alert('Failed to upload answer key');
+            alert(err.message || 'Failed to upload answer key');
+        } finally {
             setIsDpqUploading(false);
         }
     };
@@ -222,29 +207,38 @@ function TeacherDashboard({ currentUser }) {
         });
     };
 
-    const [replyText, setReplyText] = React.useState('');
-    const [replyFile, setReplyFile] = React.useState(null);
-    const [replyFileType, setReplyFileType] = React.useState('');
+    const [replyDrafts, setReplyDrafts] = React.useState({});
+
+    const updateReplyDraft = (studentId, patch) => {
+        setReplyDrafts(prev => ({
+            ...prev,
+            [studentId]: { text: '', fileUrl: null, fileType: '', fileName: '', uploading: false, ...(prev[studentId] || {}), ...patch }
+        }));
+    };
 
     const handleReply = async (studentId, studentName) => {
-        if (!replyText && !replyFile) return alert('Please enter a reply or upload a file.');
+        const draft = replyDrafts[studentId] || {};
+        if (!String(draft.text || '').trim() && !draft.fileUrl) {
+            return alert('Please enter a reply or upload a file.');
+        }
         try {
             const newMsg = {
-                senderId: currentUser.id,
+                senderId: String(currentUser.id),
                 senderName: currentUser.name,
                 senderRole: 'teacher',
-                receiverId: studentId,
+                receiverId: String(studentId),
                 receiverName: studentName,
                 receiverRole: 'student',
-                text: replyText,
-                fileUrl: replyFile,
-                fileType: replyFileType
+                text: String(draft.text || '').trim(),
+                fileUrl: draft.fileUrl || null,
+                fileType: draft.fileType || '',
+                fileName: draft.fileName || ''
             };
             const saved = await api.sendMessage(newMsg);
             setMessages(prev => [...prev, saved]);
-            setReplyText('');
-            setReplyFile(null);
-            setReplyFileType('');
+            setReplyDrafts(prev => ({ ...prev, [studentId]: { text: '', fileUrl: null, fileType: '', fileName: '', uploading: false } }));
+            const fileEl = document.getElementById(`replyFile-${studentId}`);
+            if (fileEl) fileEl.value = '';
         } catch (err) {
             alert('Failed to send reply');
         }
@@ -279,19 +273,24 @@ function TeacherDashboard({ currentUser }) {
 
         const optionsProvided = !newDpqOptions.some(o => !o.trim());
 
-        if (newDpqBatches.length === 0) {
+        const cleanBatches = newDpqBatches.filter(Boolean);
+        if (cleanBatches.length === 0) {
             alert('Please select at least one batch.');
+            return;
+        }
+        if (dpqCreationMode === 'upload' && !dpqFileUrl) {
+            alert('Please upload a DPP question sheet file.');
             return;
         }
 
         const newDpq = {
             id: 'dpq-' + Date.now(),
             questionText: newDpqText.trim(),
-            subject: subject, // Locked to teacher's subject
+            subject: subject,
             options: optionsProvided ? newDpqOptions.map(o => o.trim()) : [],
             correctOption: optionsProvided ? Number(newDpqCorrect) : -1,
             date: new Date().toLocaleDateString(),
-            homeworkForBatches: newDpqBatches,
+            homeworkForBatches: cleanBatches,
             solutionExplanation: newDpqSolution.trim(),
             fileUrl: dpqFileUrl,
             fileType: dpqFileType,
@@ -309,12 +308,14 @@ function TeacherDashboard({ currentUser }) {
             setNewDpqText('');
             setNewDpqOptions(['', '', '', '']);
             setNewDpqCorrect(0);
+            setNewDpqBatches([]);
             setNewDpqSolution('');
             setDpqCreationMode('manual');
             setDpqFileUrl('');
             setDpqFileType('');
             setDpqAnsFileUrl('');
             setDpqAnsFileType('');
+            setDpqQuestions([]);
 
             setTimeout(() => setSuccessMessage(''), 5000);
             setActiveTab('overview');
@@ -331,14 +332,14 @@ function TeacherDashboard({ currentUser }) {
     const [newExamTotalMarks, setNewExamTotalMarks] = React.useState(30);
     const [newExamPassingMarks, setNewExamPassingMarks] = React.useState(15);
     const [newExamDesc, setNewExamDesc] = React.useState('');
-    const [newExamBatches, setNewExamBatches] = React.useState([settings?.batches?.[0] || '']);
+    const [newExamBatches, setNewExamBatches] = React.useState([]);
     const [creationMode, setCreationMode] = React.useState('manual');
     const [examFileUrl, setExamFileUrl] = React.useState('');
     const [examFileType, setExamFileType] = React.useState('');
     const [isUploading, setIsUploading] = React.useState(false);
     const [uploadNumQuestions, setUploadNumQuestions] = React.useState(10);
     const [questions, setQuestions] = React.useState([
-        { questionText: '', options: ['', '', '', ''], correctOption: 0, marks: 10, solutionExplanation: '' }
+        { questionText: '', options: ['', '', '', ''], correctOption: 0, marks: 10, solutionExplanation: '', topic: '' }
     ]);
 
     const handleFileUpload = async (e) => {
@@ -346,26 +347,15 @@ function TeacherDashboard({ currentUser }) {
         if (!file) return;
         setIsUploading(true);
         try {
-            const reader = new FileReader();
-            reader.readAsDataURL(file);
-            reader.onload = async () => {
-                const base64 = reader.result;
-                const response = await fetch('/api/upload', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ filename: file.name, data: base64 })
-                });
-                const resData = await response.json();
-                setExamFileUrl(resData.url);
-                const ext = file.name.split('.').pop().toLowerCase();
-                setExamFileType(ext);
-                setIsUploading(false);
-                setSuccessMessage('File uploaded successfully!');
-                setTimeout(() => setSuccessMessage(''), 3000);
-            };
+            const uploaded = await api.uploadFile(file);
+            setExamFileUrl(uploaded.url);
+            setExamFileType(uploaded.fileType);
+            setSuccessMessage('File uploaded successfully!');
+            setTimeout(() => setSuccessMessage(''), 3000);
         } catch (err) {
             console.error(err);
-            alert('Failed to upload file');
+            alert(err.message || 'Failed to upload file');
+        } finally {
             setIsUploading(false);
         }
     };
@@ -434,13 +424,20 @@ function TeacherDashboard({ currentUser }) {
             }
         }
 
-        if (newExamBatches.length === 0) return alert('Please select at least one batch.');
+        const cleanBatches = newExamBatches.filter(Boolean);
+        if (cleanBatches.length === 0) return alert('Please select at least one batch.');
+        if (creationMode === 'upload' && !examFileUrl) {
+            return alert('Please upload a question paper file first.');
+        }
+        if (Number(newExamPassingMarks) > Number(newExamTotalMarks)) {
+            return alert('Passing marks cannot exceed Total Marks.');
+        }
 
         const newExam = {
             id: 'exam-' + Date.now(),
             title: newExamTitle.trim(),
-            subject: subject, // Locked to teacher's subject
-            assignedBatches: newExamBatches,
+            subject: subject,
+            assignedBatches: cleanBatches,
             durationMinutes: Number(newExamDuration),
             totalMarks: Number(newExamTotalMarks),
             passingMarks: Number(newExamPassingMarks),
@@ -454,25 +451,26 @@ function TeacherDashboard({ currentUser }) {
                 options: q.options.map(o => o.trim()),
                 correctOption: Number(q.correctOption),
                 marks: Number(q.marks),
-                solutionExplanation: q.solutionExplanation.trim() || 'No explanation provided.'
+                topic: (q.topic || 'General').trim(),
+                solutionExplanation: (q.solutionExplanation || '').trim() || 'No explanation provided.'
             }))
         };
 
         try {
             const savedExam = await api.createExam(newExam);
             setExams(prev => [savedExam, ...prev]);
-            setSuccessMessage(`Successfully created new ${subject} test! It is now live for all enrolled students.`);
+            setSuccessMessage(`Successfully created new ${subject} test! It is now live for selected students.`);
 
             // Reset form
             setNewExamTitle('');
             setNewExamScheduledDateStr('');
             setNewExamScheduledTimeStr('');
             setNewExamDesc('');
-            setNewExamBatches([settings?.batches?.[0] || '']);
+            setNewExamBatches([]);
             setCreationMode('manual');
             setExamFileUrl('');
             setExamFileType('');
-            setQuestions([{ questionText: '', options: ['', '', '', ''], correctOption: 0, marks: 10, solutionExplanation: '' }]);
+            setQuestions([{ questionText: '', options: ['', '', '', ''], correctOption: 0, marks: 10, solutionExplanation: '', topic: '' }]);
 
             setTimeout(() => setSuccessMessage(''), 5000);
             setActiveTab('overview');
@@ -707,7 +705,7 @@ function TeacherDashboard({ currentUser }) {
                                                 <div key={exam.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px', background: 'rgba(0,0,0,0.2)', border: '1px solid var(--border-glass)', borderRadius: '12px', gap: '16px' }}>
                                                     <div style={{ flex: 1 }}>
                                                         <h4 style={{ color: 'white', margin: '0 0 4px 0', fontSize: '1.05rem', fontWeight: '600' }}>{exam.title}</h4>
-                                                        <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Duration: {exam.durationMinutes}m | {exam.questions.length} Questions</span>
+                                                        <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Duration: {exam.durationMinutes}m | {(exam.questions || []).length} Questions</span>
                                                         {exam.scheduledDate && (
                                                             <div style={{ fontSize: '0.85rem', color: '#fbbf24', marginTop: '4px' }}>
                                                                 <i className="fas fa-calendar-alt"></i> Scheduled: {new Date(exam.scheduledDate).toLocaleString()}
@@ -864,7 +862,7 @@ function TeacherDashboard({ currentUser }) {
                                 <div>
                                     <label className="input-label">Assigned Batches</label>
                                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', background: 'rgba(0,0,0,0.2)', padding: '12px', borderRadius: '12px', border: '1px solid var(--border-glass)' }}>
-                                        {(settings?.batches || []).map(b => (
+                                        {['All Batches', ...(settings?.batches || [])].map(b => (
                                             <label key={b} style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'white', cursor: 'pointer' }}>
                                                 <input 
                                                     type="checkbox" 
@@ -966,7 +964,7 @@ function TeacherDashboard({ currentUser }) {
                                 <div>
                                     <label className="input-label">Assigned Batches</label>
                                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', background: 'rgba(0,0,0,0.2)', padding: '12px', borderRadius: '12px', border: '1px solid var(--border-glass)' }}>
-                                        {(settings?.batches || []).map(b => (
+                                        {['All Batches', ...(settings?.batches || [])].map(b => (
                                             <label key={b} style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'white', cursor: 'pointer' }}>
                                                 <input 
                                                     type="checkbox" 
@@ -1237,7 +1235,7 @@ function TeacherDashboard({ currentUser }) {
                                     <h3 style={{ fontSize: '1.3rem', color: 'white', display: 'flex', alignItems: 'center', gap: '10px', margin: 0 }}>
                                         <i className="fas fa-trophy text-gradient"></i> Mock Evaluation Leaderboard
                                     </h3>
-                                    <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', marginTop: '4px', margin: 0 }}>
+                                    <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', margin: '4px 0 0 0' }}>
                                         View the 1st, 2nd, and 3rd podium finishers for a specific test.
                                     </p>
                                 </div>
@@ -1441,42 +1439,78 @@ function TeacherDashboard({ currentUser }) {
                             <p style={{ color: 'var(--text-muted)', fontSize: '0.95rem' }}>Reply to student questions with explanations or photo solutions.</p>
                         </div>
                         <div className="glass-panel" style={{ padding: '24px', display: 'grid', gap: '20px' }}>
-                            {messages.filter(m => m.receiverId === currentUser.id || m.senderId === currentUser.id).length === 0 ? (
+                            {messages.filter(m => String(m.receiverId) === String(currentUser.id) || String(m.senderId) === String(currentUser.id)).length === 0 ? (
                                 <p style={{ color: 'var(--text-muted)' }}>No doubts received yet.</p>
                             ) : (
-                                Array.from(new Set(messages.map(m => m.senderId === currentUser.id ? m.receiverId : m.senderId))).map(studentId => {
-                                    const studentName = messages.find(m => m.senderId === studentId || m.receiverId === studentId)?.senderId === studentId ? messages.find(m => m.senderId === studentId).senderName : messages.find(m => m.receiverId === studentId).receiverName;
-                                    const thread = messages.filter(m => (m.senderId === studentId && m.receiverId === currentUser.id) || (m.senderId === currentUser.id && m.receiverId === studentId)).sort((a,b) => new Date(a.createdAt) - new Date(b.createdAt));
+                                Array.from(new Set(messages.map(m => String(m.senderId) === String(currentUser.id) ? String(m.receiverId) : String(m.senderId)))).map(studentId => {
+                                    const sampleMsg = messages.find(m => String(m.senderId) === studentId || String(m.receiverId) === studentId);
+                                    const studentName = sampleMsg ? (String(sampleMsg.senderId) === studentId ? sampleMsg.senderName : sampleMsg.receiverName) : 'Student';
+                                    const thread = messages
+                                        .filter(m => (String(m.senderId) === studentId && String(m.receiverId) === String(currentUser.id)) || (String(m.senderId) === String(currentUser.id) && String(m.receiverId) === studentId))
+                                        .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+                                    const draft = replyDrafts[studentId] || {};
+                                    const fileInputId = `replyFile-${studentId}`;
+
                                     return (
                                         <div key={studentId} style={{ background: 'rgba(255,255,255,0.05)', padding: '20px', borderRadius: '16px' }}>
                                             <h4 style={{ color: 'white', marginTop: 0, marginBottom: '16px' }}><i className="fas fa-user-graduate"></i> Chat with {studentName}</h4>
                                             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '400px', overflowY: 'auto', paddingRight: '12px', marginBottom: '16px' }}>
-                                                {thread.map(msg => (
-                                                    <div key={msg.id} style={{ alignSelf: msg.senderId === currentUser.id ? 'flex-end' : 'flex-start', background: msg.senderId === currentUser.id ? 'var(--primary-gradient)' : 'rgba(255,255,255,0.1)', padding: '12px 16px', borderRadius: '12px', maxWidth: '80%' }}>
-                                                        <p style={{ margin: 0, color: 'white', fontSize: '0.95rem' }}>{msg.text}</p>
-                                                        {msg.fileUrl && (
-                                                            <div style={{ marginTop: '8px' }}>
-                                                                <a href={msg.fileUrl} target="_blank" style={{ color: 'white', textDecoration: 'underline', fontSize: '0.85rem' }}><i className="fas fa-paperclip"></i> View Attached File</a>
-                                                            </div>
-                                                        )}
-                                                        <small style={{ color: 'rgba(255,255,255,0.6)', fontSize: '0.75rem', marginTop: '4px', display: 'block' }}>{new Date(msg.createdAt).toLocaleString()}</small>
-                                                    </div>
-                                                ))}
+                                                {thread.map((msg, mIdx) => {
+                                                    const isMe = String(msg.senderId) === String(currentUser.id);
+                                                    return (
+                                                        <div key={msg.id || mIdx} style={{ alignSelf: isMe ? 'flex-end' : 'flex-start', background: isMe ? 'var(--primary-gradient)' : 'rgba(255,255,255,0.1)', padding: '12px 16px', borderRadius: '12px', maxWidth: '80%' }}>
+                                                            {msg.text && <p style={{ margin: 0, color: 'white', fontSize: '0.95rem', whiteSpace: 'pre-line' }}>{msg.text}</p>}
+                                                            {msg.fileUrl && (
+                                                                <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                                                    {msg.fileType === 'image' && (
+                                                                        <img src={msg.fileUrl} alt="Attachment" style={{ maxWidth: '240px', maxHeight: '180px', borderRadius: '8px', objectFit: 'cover' }} />
+                                                                    )}
+                                                                    <a href={msg.fileUrl} target="_blank" rel="noopener noreferrer" style={{ color: 'white', textDecoration: 'underline', fontSize: '0.85rem' }}>
+                                                                        <i className="fas fa-paperclip"></i> View Attached File
+                                                                    </a>
+                                                                </div>
+                                                            )}
+                                                            <small style={{ color: 'rgba(255,255,255,0.6)', fontSize: '0.75rem', marginTop: '4px', display: 'block' }}>{new Date(msg.createdAt).toLocaleString()}</small>
+                                                        </div>
+                                                    );
+                                                })}
                                             </div>
                                             <div style={{ display: 'flex', gap: '12px', flexDirection: 'column' }}>
-                                                <textarea className="input-premium" placeholder="Type your reply to the student..." value={replyText} onChange={e => setReplyText(e.target.value)} rows="3"></textarea>
-                                                <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-                                                    <input type="file" id="replyFile" style={{ display: 'none' }} accept="image/*,.pdf,.doc,.docx" onChange={(e) => {
-                                                        const file = e.target.files[0];
-                                                        if (!file) return;
-                                                        const reader = new FileReader();
-                                                        reader.onloadend = () => { setReplyFile(reader.result); setReplyFileType(file.type.startsWith('image/') ? 'image' : 'document'); };
-                                                        reader.readAsDataURL(file);
-                                                    }} />
-                                                    <label htmlFor="replyFile" className="btn-secondary" style={{ cursor: 'pointer', padding: '8px 16px', fontSize: '0.85rem', margin: 0 }}>
-                                                        <i className="fas fa-upload"></i> {replyFile ? 'File Attached' : 'Attach Solution (Image/PDF)'}
+                                                <textarea
+                                                    className="input-premium"
+                                                    placeholder="Type your reply to the student..."
+                                                    value={draft.text || ''}
+                                                    onChange={e => updateReplyDraft(studentId, { text: e.target.value })}
+                                                    rows="3"
+                                                />
+                                                <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
+                                                    <input
+                                                        type="file"
+                                                        id={fileInputId}
+                                                        style={{ display: 'none' }}
+                                                        accept="image/*,.pdf,.doc,.docx"
+                                                        onChange={async (e) => {
+                                                            const file = e.target.files[0];
+                                                            if (!file) return;
+                                                            updateReplyDraft(studentId, { uploading: true });
+                                                            try {
+                                                                const uploaded = await api.uploadFile(file);
+                                                                updateReplyDraft(studentId, {
+                                                                    fileUrl: uploaded.url,
+                                                                    fileType: file.type.startsWith('image/') ? 'image' : 'document',
+                                                                    fileName: file.name,
+                                                                    uploading: false
+                                                                });
+                                                            } catch (err) {
+                                                                alert(err.message || 'Failed to upload attachment');
+                                                                updateReplyDraft(studentId, { uploading: false });
+                                                            }
+                                                        }}
+                                                    />
+                                                    <label htmlFor={fileInputId} className="btn-secondary" style={{ cursor: 'pointer', padding: '8px 16px', fontSize: '0.85rem', margin: 0 }}>
+                                                        <i className={`fas ${draft.uploading ? 'fa-spinner fa-spin' : 'fa-upload'}`}></i> {draft.uploading ? 'Uploading...' : (draft.fileName ? `Attached: ${draft.fileName}` : 'Attach Solution (Image/PDF)')}
                                                     </label>
-                                                    <button className="btn-primary" onClick={() => handleReply(studentId, studentName)} style={{ padding: '8px 16px', fontSize: '0.85rem' }}>
+                                                    <button className="btn-primary" disabled={draft.uploading} onClick={() => handleReply(studentId, studentName)} style={{ padding: '8px 16px', fontSize: '0.85rem' }}>
                                                         <i className="fas fa-paper-plane"></i> Send Reply
                                                     </button>
                                                 </div>
